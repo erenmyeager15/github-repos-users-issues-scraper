@@ -11,7 +11,11 @@ interface InputContract {
     properties: Record<string, { maxItems?: number; maximum?: number }>;
 }
 interface OutputContract {
-    properties: { runStatus: { template: string } };
+    properties: {
+        runStatus: { template: string };
+        changeReport: { template: string };
+        changeReportCsv: { template: string };
+    };
 }
 const readJson = <T>(path: string): T => JSON.parse(readFileSync(path, 'utf8')) as T;
 
@@ -20,7 +24,7 @@ test('keeps live pricing and API-sized resource limits aligned', () => {
     const events = actor.pricingInfo.pricingPerEvent.actorChargeEvents;
     assert.equal(events['repo-scraped'].eventPriceUsd, 0.002);
     assert.equal(events['apify-actor-start'].eventPriceUsd, 0.00005);
-    assert.equal(actor.defaultRunOptions.memoryMbytes, 512);
+    assert.equal(actor.defaultRunOptions.memoryMbytes, 256);
     assert.equal(actor.defaultRunOptions.timeoutSecs, 3600);
     assert.ok(actor.maxMemoryMbytes <= 1024);
 });
@@ -34,4 +38,6 @@ test('publishes bounded input fields and run diagnostics', () => {
 
     const output = readJson<OutputContract>('.actor/output_schema.json');
     assert.match(output.properties.runStatus.template, /RUN_STATUS$/);
+    assert.match(output.properties.changeReport.template, /CHANGE_REPORT$/);
+    assert.match(output.properties.changeReportCsv.template, /CHANGE_REPORT_CSV$/);
 });

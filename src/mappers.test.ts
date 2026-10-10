@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapRepo, mapIssue, mapUser, mapUserRepo, validateGitHubRecord } from './routes.js';
+import { mapLatestRelease, mapRepo, mapIssue, mapUser, mapUserRepo, validateGitHubRecord } from './routes.js';
 
 test('mapRepo maps core fields and prefers subscribers_count for watchers', () => {
     const r = mapRepo({
@@ -55,6 +55,29 @@ test('mapIssue without pull_request is not a PR and defaults labels', () => {
     const i = mapIssue({ number: 1, title: 'x', state: 'closed' });
     assert.equal(i.isPullRequest, false);
     assert.deepEqual(i.labels, []);
+});
+
+test('maps and validates latest public release metadata', () => {
+    const release = mapLatestRelease({
+        id: 42,
+        tag_name: 'v2.0.0',
+        name: 'Version 2',
+        author: { login: 'alice' },
+        prerelease: false,
+        published_at: '2026-10-01T00:00:00Z',
+        html_url: 'https://github.com/openai/openai-node/releases/tag/v2.0.0',
+    });
+    assert.equal(release.tagName, 'v2.0.0');
+    const record = mapRepo({
+        id: 1,
+        full_name: 'openai/openai-node',
+        name: 'openai-node',
+        owner: { login: 'openai' },
+        html_url: 'https://github.com/openai/openai-node',
+        created_at: '2021-01-01T00:00:00Z',
+        updated_at: '2026-10-01T00:00:00Z',
+    }, [], '2026-10-10T00:00:00Z', release, 'found');
+    assert.deepEqual(validateGitHubRecord(record), []);
 });
 
 test('mapUser sets entityType and counts nested repos', () => {

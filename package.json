@@ -1,17 +1,17 @@
 {
   "name": "github-repos-users-issues-scraper",
-  "version": "1.0.0",
-  "description": "Apify Actor that scrapes GitHub repositories, users, and issues via the official GitHub REST API",
+  "version": "1.1.0",
+  "description": "Apify Actor for GitHub repository, release, issue, and metric-change monitoring through the official REST API",
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
     "start": "node dist/main.js",
     "build": "tsc",
     "lint": "tsc --noEmit",
-    "test": "npm run build && node --test dist/mappers.test.js dist/input.test.js dist/github-client.test.js dist/scraper.test.js dist/contracts.test.js",
+    "test": "npm run build && node --test dist/*.test.js",
     "audit:prod": "npm audit --omit=dev --audit-level=high"
   },
-  "keywords": ["apify", "github", "repos", "users", "issues", "scraper"],
+  "keywords": ["apify", "github", "repositories", "releases", "issues", "monitor", "watchlist"],
   "license": "Apache-2.0",
   "dependencies": {
     "apify": "^3.2.0",
@@ -24,6 +24,7 @@
     "node": ">=20.0.0"
   },
   "overrides": {
-    "brace-expansion": "5.0.8"
+    "basic-ftp": "6.2.3",
+    "brace-expansion": "5.0.12"
   }
 }

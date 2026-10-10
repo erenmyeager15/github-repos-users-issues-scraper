@@ -12,6 +12,22 @@ test('normalizes GitHub URLs, strips .git, and deduplicates case-insensitively',
     assert.deepEqual(input.users, ['Torvalds']);
     assert.deepEqual(input.searchQueries, ['topic:typescript stars:>100']);
     assert.equal(input.maxResults, 1);
+    assert.equal(input.includeLatestRelease, true);
+    assert.equal(input.trackChanges, true);
+    assert.equal(input.monitorName, 'github-repository-watchlist');
+    assert.equal(input.observationHistoryLimit, 12);
+});
+
+test('validates private watchlist settings', () => {
+    const input = normalizeInput({
+        repos: ['openai/openai-node'],
+        monitorName: 'US AI SDK watchlist',
+        observationHistoryLimit: 20,
+    });
+    assert.equal(input.monitorName, 'US AI SDK watchlist');
+    assert.equal(input.observationHistoryLimit, 20);
+    assert.throws(() => normalizeInput({ repos: ['openai/openai-node'], monitorName: 'owner@example.com' }), /monitorName/);
+    assert.throws(() => normalizeInput({ repos: ['openai/openai-node'], observationHistoryLimit: 1 }), /observationHistoryLimit/);
 });
 
 test('accepts only exact repository and profile paths', () => {

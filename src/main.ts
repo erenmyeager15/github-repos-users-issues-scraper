@@ -1,8 +1,10 @@
 import { Actor, log } from 'apify';
 import { createGitHubClient } from './github-client.js';
 import { normalizeInput } from './input.js';
-import { scrapeGitHub } from './scraper.js';
-import type { ActorInput, GitHubRunStatus } from './types.js';
+import { applyRepositoryMonitoring, historyRecordKey, historyStoreName } from './monitoring.js';
+import { buildChangeCsv, buildChangeReport } from './report.js';
+import { scrapeGitHub, wasPushedRecordSaved } from './scraper.js';
+import type { ActorInput, GitHubRecord, GitHubRunStatus, RepoHistoryState, RepoRecord } from './types.js';
 
 await Actor.main(async () => {
     const startedAt = Date.now();
@@ -27,6 +29,9 @@ await Actor.main(async () => {
             usersOrOrganizations: input.users.length,
             searchQueries: input.searchQueries.length,
             includeIssues: input.includeIssues,
+            includeLatestRelease: input.includeLatestRelease,
+            trackChanges: input.trackChanges,
+            monitorName: input.trackChanges ? input.monitorName : null,
             includeUserRepos: input.includeUserRepos,
             maxResults: input.maxResults,
             authenticated: Boolean(input.githubToken),
@@ -40,11 +45,82 @@ await Actor.main(async () => {
                 : undefined,
         });
 
+        const historyStore = input.trackChanges
+            ? await Actor.openKeyValueStore(historyStoreName(input.monitorName))
+            : null;
+        const repositoryRows: RepoRecord[] = [];
+        const monitoring = {
+            baselines: 0,
+            updated: 0,
+            unchanged: 0,
+            partial: 0,
+            readFailures: 0,
+            writeFailures: 0,
+        };
+
         const result = await scrapeGitHub(input, {
             client,
-            pushData: async (record, eventName) => Actor.pushData(record, eventName),
+            pushData: async (record, eventName) => {
+                let outputRecord: GitHubRecord = record;
+                let nextState: RepoHistoryState | null = null;
+                let stateKey: string | null = null;
+                if (record.entityType === 'repo' && historyStore) {
+                    stateKey = historyRecordKey(record.fullName ?? `repo-${record.repoId ?? 'unknown'}`);
+                    let previousState: RepoHistoryState | null = null;
+                    try {
+                        previousState = await historyStore.getValue<RepoHistoryState>(stateKey);
+                    } catch (error) {
+                        monitoring.readFailures += 1;
+                        log.warning(`Could not read private history for ${record.fullName}; saving a fresh baseline.`, {
+                            reason: sanitizedErrorMessage(error),
+                        });
+                    }
+                    const monitored = applyRepositoryMonitoring(record, previousState, input.observationHistoryLimit);
+                    outputRecord = monitored.record;
+                    nextState = monitored.nextState;
+                }
+
+                const chargeResult = await Actor.pushData(outputRecord, eventName);
+                if (outputRecord.entityType === 'repo' && wasPushedRecordSaved(chargeResult)) {
+                    repositoryRows.push(outputRecord);
+                    if (outputRecord.monitoringStatus === 'baseline') monitoring.baselines += 1;
+                    if (outputRecord.monitoringStatus === 'updated') monitoring.updated += 1;
+                    if (outputRecord.monitoringStatus === 'unchanged') monitoring.unchanged += 1;
+                    if (outputRecord.monitoringStatus === 'partial') monitoring.partial += 1;
+                    if (historyStore && nextState && stateKey) {
+                        try {
+                            await historyStore.setValue(stateKey, nextState);
+                        } catch (error) {
+                            monitoring.writeFailures += 1;
+                            log.warning(`Saved ${outputRecord.fullName}, but could not persist its private watchlist history.`, {
+                                reason: sanitizedErrorMessage(error),
+                            });
+                        }
+                    }
+                }
+                return chargeResult;
+            },
             updateStatus: async (status) => Actor.setValue('RUN_STATUS', status),
             log,
+        });
+
+        const finalStatus: GitHubRunStatus = {
+            ...result.status,
+            monitoringEnabled: input.trackChanges,
+            monitoringBaselines: monitoring.baselines,
+            monitoringUpdated: monitoring.updated,
+            monitoringUnchanged: monitoring.unchanged,
+            monitoringPartial: monitoring.partial,
+            historyReadFailures: monitoring.readFailures,
+            historyWriteFailures: monitoring.writeFailures,
+        };
+        result.status = finalStatus;
+        await Actor.setValue('RUN_STATUS', finalStatus);
+        await Actor.setValue('CHANGE_REPORT', buildChangeReport(repositoryRows, input.monitorName), {
+            contentType: 'text/markdown',
+        });
+        await Actor.setValue('CHANGE_REPORT_CSV', buildChangeCsv(repositoryRows), {
+            contentType: 'text/csv',
         });
 
         if (result.spendingLimitReached) {

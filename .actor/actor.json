@@ -1,9 +1,9 @@
 {
   "actorSpecification": 1,
   "name": "github-repos-users-issues-scraper",
-  "title": "GitHub Scraper - Repos, Users & Issues",
-  "description": "Scrape GitHub repositories, users, and issues via the official GitHub API. Get stars, forks, languages, topics, issues, user profiles, and follower counts. No login needed (optional token for higher limits).",
-  "version": "1.0",
+  "title": "GitHub Repository Monitor - Releases, Issues & Repos",
+  "description": "Monitor public GitHub repositories through the official API. Detect new releases, issues, pushes, and star/fork changes with bounded private history and CSV reports; also collect user and organization profiles.",
+  "version": "1.1",
   "categories": ["DEVELOPER_TOOLS", "BUSINESS"],
   "categoriesVersion": "1.0.0",
   "dockerfile": "Dockerfile",
@@ -17,12 +17,21 @@
         "repos": {
           "title": "Repositories",
           "transformation": {
-            "fields": ["fullName", "owner", "description", "language", "stars", "forks", "watchers", "openIssues", "license", "topics", "isFork", "isArchived", "createdAt", "pushedAt", "url", "issuesScrapedCount", "scrapedAt"]
+            "fields": ["fullName", "monitoringStatus", "changeSignals", "starDelta", "forkDelta", "openIssuesDelta", "latestReleaseTag", "latestReleasePublishedAt", "isNewRelease", "newIssuesCount", "owner", "description", "language", "stars", "forks", "watchers", "openIssues", "license", "topics", "isFork", "isArchived", "createdAt", "pushedAt", "url", "issuesScrapedCount", "scrapedAt"]
           },
           "display": {
             "component": "table",
             "properties": {
               "fullName": { "label": "Repo", "format": "text" },
+              "monitoringStatus": { "label": "Watch Status", "format": "text" },
+              "changeSignals": { "label": "Change Signals", "format": "array" },
+              "starDelta": { "label": "Star Change", "format": "number" },
+              "forkDelta": { "label": "Fork Change", "format": "number" },
+              "openIssuesDelta": { "label": "Open Issue Change", "format": "number" },
+              "latestReleaseTag": { "label": "Latest Release", "format": "text" },
+              "latestReleasePublishedAt": { "label": "Release Published", "format": "date" },
+              "isNewRelease": { "label": "New Release", "format": "boolean" },
+              "newIssuesCount": { "label": "New Issues / PRs", "format": "number" },
               "owner": { "label": "Owner", "format": "text" },
               "description": { "label": "Description", "format": "text" },
               "language": { "label": "Language", "format": "text" },
@@ -76,7 +85,7 @@
       "actorChargeEvents": {
         "repo-scraped": {
           "eventTitle": "Repository scraped",
-          "eventDescription": "Charged once for each clean GitHub repository or user profile saved to a dataset. Nested issues and user repositories are included when enabled.",
+          "eventDescription": "Charged once for each clean GitHub repository or user profile saved to a dataset. Release data, private watchlist comparisons, nested issues, and user repositories are included when enabled.",
           "eventPriceUsd": 0.002,
           "isPrimaryEvent": true,
           "isOneTimeEvent": false
@@ -93,7 +102,7 @@
   },
   "defaultRunOptions": {
     "build": "latest",
-    "memoryMbytes": 512,
+    "memoryMbytes": 256,
     "timeoutSecs": 3600
   },
   "minMemoryMbytes": 256,

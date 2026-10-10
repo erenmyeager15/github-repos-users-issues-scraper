@@ -4,6 +4,10 @@ export interface ActorInput {
     searchQueries?: string[];
     includeIssues?: boolean;
     maxIssuesPerRepo?: number;
+    includeLatestRelease?: boolean;
+    trackChanges?: boolean;
+    monitorName?: string;
+    observationHistoryLimit?: number;
     includeUserRepos?: boolean;
     maxReposPerUser?: number;
     maxResults?: number;
@@ -13,6 +17,20 @@ export interface ActorInput {
         apifyProxyGroups?: string[];
         proxyUrls?: string[];
     };
+}
+
+export type MonitoringStatus = 'not_tracked' | 'baseline' | 'unchanged' | 'updated' | 'partial';
+
+export type ReleaseLookupStatus = 'found' | 'none' | 'not_requested' | 'unavailable';
+
+export interface LatestReleaseRecord {
+    releaseId: number | null;
+    tagName: string | null;
+    name: string | null;
+    author: string | null;
+    isPrerelease: boolean;
+    publishedAt: string | null;
+    url: string | null;
 }
 
 export interface IssueRecord {
@@ -53,6 +71,21 @@ export interface RepoRecord {
     pushedAt: string | null;
     issuesScrapedCount: number;
     issues: IssueRecord[];
+    latestReleaseStatus: ReleaseLookupStatus;
+    latestRelease: LatestReleaseRecord | null;
+    latestReleaseTag: string | null;
+    latestReleasePublishedAt: string | null;
+    monitoringStatus: MonitoringStatus;
+    monitoringNote: string;
+    changedFields: string[];
+    changeSignals: string[];
+    starDelta: number | null;
+    forkDelta: number | null;
+    openIssuesDelta: number | null;
+    isNewRelease: boolean;
+    newIssuesCount: number;
+    newIssues: IssueRecord[];
+    previousObservedAt: string | null;
     scrapedAt: string;
 }
 
@@ -112,5 +145,32 @@ export interface GitHubRunStatus {
     nonPublicSkipped: number;
     nestedResourcesUnavailable: number;
     durationMs: number;
+    monitoringEnabled?: boolean;
+    monitoringBaselines?: number;
+    monitoringUpdated?: number;
+    monitoringUnchanged?: number;
+    monitoringPartial?: number;
+    historyReadFailures?: number;
+    historyWriteFailures?: number;
     failureMessage?: string;
+}
+
+export interface RepoObservation {
+    observedAt: string;
+    stars: number | null;
+    forks: number | null;
+    openIssues: number | null;
+    pushedAt: string | null;
+    license: string | null;
+    defaultBranch: string | null;
+    isArchived: boolean;
+    latestReleaseTag: string | null;
+    latestReleasePublishedAt: string | null;
+    issueNumbers: number[];
+}
+
+export interface RepoHistoryState {
+    schemaVersion: 1;
+    fullName: string;
+    history: RepoObservation[];
 }

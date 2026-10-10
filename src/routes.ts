@@ -1,6 +1,20 @@
-import type { GitHubRecord, IssueRecord, RepoRecord, UserRecord, UserRepoSummary } from './types.js';
+import type {
+    GitHubRecord,
+    IssueRecord,
+    LatestReleaseRecord,
+    ReleaseLookupStatus,
+    RepoRecord,
+    UserRecord,
+    UserRepoSummary,
+} from './types.js';
 
-export function mapRepo(value: unknown, issues: IssueRecord[], scrapedAt = new Date().toISOString()): RepoRecord {
+export function mapRepo(
+    value: unknown,
+    issues: IssueRecord[],
+    scrapedAt = new Date().toISOString(),
+    latestRelease: LatestReleaseRecord | null = null,
+    latestReleaseStatus: ReleaseLookupStatus = 'not_requested',
+): RepoRecord {
     const repository = asObject(value);
     const owner = asObject(repository?.owner);
     const license = asObject(repository?.license);
@@ -28,7 +42,36 @@ export function mapRepo(value: unknown, issues: IssueRecord[], scrapedAt = new D
         pushedAt: isoTimestamp(repository?.pushed_at),
         issuesScrapedCount: issues.length,
         issues,
+        latestReleaseStatus,
+        latestRelease,
+        latestReleaseTag: latestRelease?.tagName ?? null,
+        latestReleasePublishedAt: latestRelease?.publishedAt ?? null,
+        monitoringStatus: 'not_tracked',
+        monitoringNote: 'Change tracking was disabled for this run.',
+        changedFields: [],
+        changeSignals: [],
+        starDelta: null,
+        forkDelta: null,
+        openIssuesDelta: null,
+        isNewRelease: false,
+        newIssuesCount: 0,
+        newIssues: [],
+        previousObservedAt: null,
         scrapedAt,
+    };
+}
+
+export function mapLatestRelease(value: unknown): LatestReleaseRecord {
+    const release = asObject(value);
+    const author = asObject(release?.author);
+    return {
+        releaseId: finiteNumber(release?.id),
+        tagName: cleanText(release?.tag_name, 255),
+        name: cleanText(release?.name, 500),
+        author: cleanText(author?.login, 39),
+        isPrerelease: release?.prerelease === true,
+        publishedAt: isoTimestamp(release?.published_at),
+        url: safeHttpUrl(release?.html_url, 'github.com'),
     };
 }
 
@@ -103,6 +146,15 @@ export function validateGitHubRecord(record: GitHubRecord): string[] {
         if (!isTimestampOrNull(record.createdAt) || record.createdAt === null) errors.push('createdAt must be a valid timestamp.');
         if (!isTimestampOrNull(record.updatedAt) || record.updatedAt === null) errors.push('updatedAt must be a valid timestamp.');
         if (record.issuesScrapedCount !== record.issues.length) errors.push('issuesScrapedCount does not match issues.');
+        if (record.newIssuesCount !== record.newIssues.length) errors.push('newIssuesCount does not match newIssues.');
+        if (record.latestReleaseStatus === 'found') {
+            if (!record.latestRelease) errors.push('latestRelease is required when latestReleaseStatus is found.');
+            else {
+                if (!positiveInteger(record.latestRelease.releaseId)) errors.push('Latest release ID must be a positive integer.');
+                if (!record.latestRelease.tagName) errors.push('Latest release tag is required.');
+                if (!isGitHubReleaseUrl(record.latestRelease.url)) errors.push('Latest release URL must be a GitHub release URL.');
+            }
+        }
         for (const field of ['stars', 'forks', 'watchers', 'openIssues'] as const) {
             if (!nonNegativeOrNull(record[field])) errors.push(`${field} must be a non-negative number or null.`);
         }
@@ -193,6 +245,20 @@ function isGitHubUrl(value: string | null, expectedSegments: number): boolean {
         const url = new URL(value);
         return ['github.com', 'www.github.com'].includes(url.hostname.toLowerCase())
             && url.pathname.split('/').filter(Boolean).length === expectedSegments;
+    } catch {
+        return false;
+    }
+}
+
+function isGitHubReleaseUrl(value: string | null): boolean {
+    if (!value) return false;
+    try {
+        const url = new URL(value);
+        const parts = url.pathname.split('/').filter(Boolean);
+        return ['github.com', 'www.github.com'].includes(url.hostname.toLowerCase())
+            && parts.length >= 5
+            && parts[2] === 'releases'
+            && parts[3] === 'tag';
     } catch {
         return false;
     }

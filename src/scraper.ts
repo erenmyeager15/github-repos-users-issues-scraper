@@ -1,6 +1,7 @@
 import { GitHubApiError, type GitHubApi } from './github-client.js';
 import { parseRepositoryIdentifier, type NormalizedActorInput } from './input.js';
-import { mapIssue, mapRepo, mapUser, mapUserRepo, validateGitHubRecord } from './routes.js';
+import { mapIssue, mapLatestRelease, mapRepo, mapUser, mapUserRepo, validateGitHubRecord } from './routes.js';
+import type { LatestReleaseRecord, ReleaseLookupStatus } from './types.js';
 import type { ChargeResult, GitHubRecord, GitHubRunStatus } from './types.js';
 
 const CHARGE_EVENT_NAME = 'repo-scraped';
@@ -186,7 +187,29 @@ export async function scrapeGitHub(
                 }
             }
 
-            const record = mapRepo(repository, issues.map(mapIssue), isoNow());
+            let latestRelease: LatestReleaseRecord | null = null;
+            let latestReleaseStatus: ReleaseLookupStatus = 'not_requested';
+            if (input.includeLatestRelease) {
+                try {
+                    const releaseResult = await dependencies.client.get(
+                        `/repos/${encodePath(fullName)}/releases/latest`,
+                    );
+                    if (releaseResult.outcome === 'not_found') {
+                        latestReleaseStatus = 'none';
+                    } else {
+                        latestRelease = mapLatestRelease(releaseResult.data);
+                        latestReleaseStatus = 'found';
+                    }
+                } catch (error) {
+                    counters.nestedResourcesUnavailable += 1;
+                    latestReleaseStatus = 'unavailable';
+                    dependencies.log.warning(`Latest release lookup was unavailable for ${fullName}; the core repository row will still be saved.`, {
+                        reason: safeErrorMessage(error),
+                    });
+                }
+            }
+
+            const record = mapRepo(repository, issues.map(mapIssue), isoNow(), latestRelease, latestReleaseStatus);
             assertValidRecord(record, fullName);
             const chargeResult = await dependencies.pushData(record, CHARGE_EVENT_NAME);
             if (wasPushedRecordSaved(chargeResult)) {

@@ -1,7 +1,7 @@
 {
   "actorOutputSchemaVersion": 1,
   "title": "GitHub Scraper Output",
-  "description": "Structured GitHub records for repositories, users, organizations, and optional nested issue or repository summaries from the official GitHub API.",
+  "description": "Structured GitHub records and recurring repository-change intelligence from the official GitHub API.",
   "type": "object",
   "properties": {
     "results": {
@@ -15,6 +15,18 @@
       "title": "Run diagnostics",
       "description": "Machine-readable outcome, saved repository and user counts, search progress, deduplication, not-found or non-public targets, stop reason, and sanitized failure details.",
       "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/RUN_STATUS"
+    },
+    "changeReport": {
+      "type": "string",
+      "title": "Repository change report",
+      "description": "Readable baseline, changed, unchanged, or partial status for every repository saved in this run.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/CHANGE_REPORT"
+    },
+    "changeReportCsv": {
+      "type": "string",
+      "title": "Repository change CSV",
+      "description": "Flat spreadsheet-ready report with metric deltas, release signals, and new issue counts.",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/CHANGE_REPORT_CSV"
     }
   }
 }

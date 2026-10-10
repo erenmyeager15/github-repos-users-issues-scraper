@@ -13,6 +13,10 @@ export interface NormalizedActorInput {
     searchQueries: string[];
     includeIssues: boolean;
     maxIssuesPerRepo: number;
+    includeLatestRelease: boolean;
+    trackChanges: boolean;
+    monitorName: string;
+    observationHistoryLimit: number;
     includeUserRepos: boolean;
     maxReposPerUser: number;
     maxResults: number;
@@ -48,12 +52,26 @@ export function normalizeInput(input: ActorInput): NormalizedActorInput {
         searchQueries,
         includeIssues: booleanValue(input.includeIssues, false, 'includeIssues'),
         maxIssuesPerRepo: integerValue(input.maxIssuesPerRepo, 20, 0, 100, 'maxIssuesPerRepo'),
+        includeLatestRelease: booleanValue(input.includeLatestRelease, true, 'includeLatestRelease'),
+        trackChanges: booleanValue(input.trackChanges, true, 'trackChanges'),
+        monitorName: monitorNameValue(input.monitorName),
+        observationHistoryLimit: integerValue(input.observationHistoryLimit, 12, 2, 50, 'observationHistoryLimit'),
         includeUserRepos: booleanValue(input.includeUserRepos, false, 'includeUserRepos'),
         maxReposPerUser: integerValue(input.maxReposPerUser, 20, 0, 100, 'maxReposPerUser'),
         maxResults: integerValue(input.maxResults, 1, 1, 1_000, 'maxResults'),
         githubToken: githubToken.trim(),
         proxyConfiguration,
     };
+}
+
+function monitorNameValue(value: unknown): string {
+    const resolved = value ?? 'github-repository-watchlist';
+    if (typeof resolved !== 'string') throw new Error('monitorName must be a string.');
+    const normalized = resolved.replace(/\s+/g, ' ').trim();
+    if (!normalized || normalized.length > 80 || !/^[a-z\d][a-z\d ._-]*$/i.test(normalized) || normalized.includes('@')) {
+        throw new Error('monitorName must be a 1-80 character watchlist label using letters, numbers, spaces, dots, underscores, or hyphens.');
+    }
+    return normalized;
 }
 
 export function parseRepositoryIdentifier(raw: string): string | null {

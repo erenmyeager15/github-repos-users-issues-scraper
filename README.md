@@ -1,13 +1,22 @@
-# GitHub Scraper - Repos, Users & Issues
+# GitHub Repository Monitor - Releases, Issues & Repos
 
-Scrape public GitHub repository and profile metadata through the official GitHub REST API. Start with a repository, username, organization, or repository search query, then export clean rows to JSON, CSV, Excel, HTML, or the Apify API.
+Monitor public GitHub repositories through the official GitHub REST API. Detect newly observed releases and issues, repository pushes, star/fork/open-issue changes, license or default-branch changes, and archive-state changes. Each run also exports clean repository, user, or organization records to JSON, CSV, Excel, HTML, or the Apify API.
 
-This Actor is API-based, lightweight, and does not need a browser. A GitHub token is optional, but recommended for larger jobs because unauthenticated GitHub API calls are limited to 60 requests per hour per IP.
+This Actor is API-based, lightweight, and does not need a browser or proxy. A GitHub token is optional, but recommended for larger jobs because unauthenticated GitHub API calls are limited to 60 requests per hour per IP.
+
+## Repeat-run repository watchlist
+
+Schedule the same input with the same `monitorName`. The first successful observation is `baseline`; later rows are `updated`, `unchanged`, or `partial`. Each repository row includes metric deltas, machine-readable change signals, newly observed issues or pull requests, and latest-release status. The run also writes a readable `CHANGE_REPORT` and spreadsheet-ready `CHANGE_REPORT_CSV`.
+
+Private history is isolated by watchlist name, bounded to 2-50 observations per repository, and updated only after the current row is saved. An unavailable optional release lookup creates a `partial` observation and preserves the last known release in private history instead of claiming that it disappeared. This is scheduled observation-based monitoring, not a GitHub webhook or a guarantee that every event between runs was captured.
 
 ## What It Extracts
 
 - Repository name, owner, description, URL, homepage, language, license, topics, stars, forks, watchers, open issues, archive/fork status, default branch, created/updated/pushed dates
 - Optional nested recent issues and pull requests for each repository
+- Latest public release tag, date, author, prerelease flag, and URL
+- Repeat-run deltas for stars, forks, open issues, pushes, releases, license, default branch, and archive state
+- Markdown and CSV watchlist reports with bounded private observation history
 - User or organization login, name, type, company, location, bio, public counts, followers, following, profile URL, and created/updated dates
 - Optional nested repositories for each user or organization
 - Scrape timestamp plus machine-readable run diagnostics
@@ -23,6 +32,10 @@ Use this small input first:
   "searchQueries": [],
   "includeIssues": false,
   "maxIssuesPerRepo": 0,
+  "includeLatestRelease": true,
+  "trackChanges": true,
+  "monitorName": "github-repository-watchlist",
+  "observationHistoryLimit": 12,
   "includeUserRepos": false,
   "maxReposPerUser": 0,
   "maxResults": 1,
@@ -44,6 +57,10 @@ For larger jobs, add a GitHub token with no scopes for public data. Prefer a tok
 | `searchQueries` | array<string> | `[]` | GitHub repository search syntax, e.g. `topic:typescript stars:>1000`. |
 | `includeIssues` | boolean | `false` | Adds recent issues and pull requests inside each repository record. |
 | `maxIssuesPerRepo` | integer | `20` | Applies only when `includeIssues` is enabled. |
+| `includeLatestRelease` | boolean | `true` | Adds the latest public release and enables new-release comparisons. |
+| `trackChanges` | boolean | `true` | Compare repository fields with this watchlist's prior successful observation. |
+| `monitorName` | string | `github-repository-watchlist` | Stable private watchlist name. Reuse it on scheduled runs. |
+| `observationHistoryLimit` | integer | `12` | Private observations retained per repository (2-50). |
 | `includeUserRepos` | boolean | `false` | Adds repositories inside each user or organization record. |
 | `maxReposPerUser` | integer | `20` | Applies only when `includeUserRepos` is enabled. |
 | `maxResults` | integer | `1` | Maximum repositories from explicit repos and search queries. Use 1-5 for tests. |
@@ -57,12 +74,12 @@ inputs, 500 user or organization inputs, and 20 repository search queries.
 
 ## Output Dataset
 
-The default dataset contains repository records and user/organization records. The Store table includes separate views for repositories and users/organizations, while JSON exports include the full nested issue or repository arrays when those options are enabled.
+The default dataset contains repository records and user/organization records. The Store table includes separate views for repositories and users/organizations, while JSON exports include full watchlist fields and optional nested issue or repository arrays.
 
 The default key-value store also contains `RUN_STATUS`. It records saved repository
 and user counts, completed or skipped searches, duplicate and not-found targets,
 GitHub incomplete-search signals, non-public records skipped, spending/runtime stops, and a sanitized failure
-message when the official API cannot provide trustworthy data.
+message when the official API cannot provide trustworthy data. `CHANGE_REPORT` and `CHANGE_REPORT_CSV` provide a compact review workflow for scheduled repository watchlists.
 
 Verified sample from an existing successful run:
 
@@ -97,7 +114,7 @@ Verified sample from an existing successful run:
 
 ## Pricing And Cost Control
 
-Current live pricing and Store competition checked on 2026-07-30:
+Current pricing and Store competition rechecked on 2026-10-10:
 
 | Event | Active price |
 | --- | ---: |
@@ -106,15 +123,13 @@ Current live pricing and Store competition checked on 2026-07-30:
 
 Nested issues and nested user repositories are included inside the saved repo/user record. The Actor saves and charges each repo/user record atomically and stops when the user's spending limit is reached.
 
-The `$2/1,000` price is intentionally retained between current comparable
-repository/user Actors advertised around `$1.50/1,000` and `$3.78/1,000`.
-Scope differs across Actors; this Actor includes optional nested issues and
-user repositories without charging each nested item separately.
+The `$2/1,000` price remains competitive with comparable GitHub Actors currently advertised from about `$2-$3.78/1,000` repositories. Scope differs across Actors; this Actor includes release data, repeat-run comparisons, reports, optional nested issues, and user repositories without charging each nested item separately.
 
 Cost-control tips:
 
 - Test with one repository and `maxResults: 1`.
 - Keep `includeIssues` and `includeUserRepos` disabled until you need nested data.
+- Keep the default 256 MB memory and no-proxy configuration for ordinary API runs.
 - Use a GitHub token for larger jobs instead of proxy routing.
 - Split very broad search queries into smaller runs.
 
@@ -124,6 +139,9 @@ Cost-control tips:
 - Repository and dependency intelligence
 - Technical due-diligence datasets
 - Organization and project monitoring
+- Release monitoring for dependencies and vendor repositories
+- Open-source competitor and ecosystem watchlists
+- Developer-relations issue monitoring and weekly change reports
 - Public issue and pull-request analysis
 
 ## Known Limits

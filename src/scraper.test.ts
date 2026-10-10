@@ -41,6 +41,7 @@ test('deduplicates explicit and searched repositories before billing', async () 
         repos: ['openai/openai-node'],
         searchQueries: ['topic:javascript'],
         maxResults: 3,
+        includeLatestRelease: false,
     }), {
         client,
         pushData: async (record) => { saved.push(record); return { chargedCount: 1, eventChargeLimitReached: false }; },
@@ -55,7 +56,7 @@ test('deduplicates explicit and searched repositories before billing', async () 
 });
 
 test('treats confirmed 404 targets as a valid empty outcome', async () => {
-    const result = await scrapeGitHub(normalizeInput({ repos: ['missing/repository'] }), {
+    const result = await scrapeGitHub(normalizeInput({ repos: ['missing/repository'], includeLatestRelease: false }), {
         client: { get: async () => ({ outcome: 'not_found' }) },
         pushData: async () => { throw new Error('must not bill'); },
         updateStatus: async () => undefined,
@@ -68,7 +69,7 @@ test('treats confirmed 404 targets as a valid empty outcome', async () => {
 
 test('stops cleanly when the event charge limit is reached', async () => {
     const charge: ChargeResult = { chargedCount: 0, eventChargeLimitReached: true };
-    const result = await scrapeGitHub(normalizeInput({ repos: ['openai/openai-node'] }), {
+    const result = await scrapeGitHub(normalizeInput({ repos: ['openai/openai-node'], includeLatestRelease: false }), {
         client: { get: async () => ({ outcome: 'ok', data: repo('openai/openai-node', 1) }) },
         pushData: async () => charge,
         updateStatus: async () => undefined,
@@ -88,7 +89,7 @@ test('fails honestly on malformed optional nested data and records diagnostics',
         },
     };
     await assert.rejects(
-        scrapeGitHub(normalizeInput({ repos: ['openai/openai-node'], includeIssues: true, maxIssuesPerRepo: 1 }), {
+        scrapeGitHub(normalizeInput({ repos: ['openai/openai-node'], includeIssues: true, maxIssuesPerRepo: 1, includeLatestRelease: false }), {
             client,
             pushData: async () => { throw new Error('must not bill'); },
             updateStatus: async (status) => { statuses.push(status); },
@@ -123,6 +124,7 @@ test('saves a validated user record with optional repositories', async () => {
         users: ['torvalds'],
         includeUserRepos: true,
         maxReposPerUser: 1,
+        includeLatestRelease: false,
     }), {
         client,
         pushData: async (record) => { saved.push(record); return { chargedCount: 1, eventChargeLimitReached: false }; },
@@ -136,7 +138,7 @@ test('saves a validated user record with optional repositories', async () => {
 
 test('does not save or bill a private repository exposed by a supplied token', async () => {
     let pushes = 0;
-    const result = await scrapeGitHub(normalizeInput({ repos: ['owner/private-repo'] }), {
+    const result = await scrapeGitHub(normalizeInput({ repos: ['owner/private-repo'], includeLatestRelease: false }), {
         client: {
             get: async () => ({
                 outcome: 'ok',
@@ -155,7 +157,7 @@ test('does not save or bill a private repository exposed by a supplied token', a
 test('stops at the internal runtime guard before starting more work', async () => {
     let requests = 0;
     const ticks = [0, 0, 100, 100, 100];
-    const result = await scrapeGitHub(normalizeInput({ repos: ['openai/openai-node'] }), {
+    const result = await scrapeGitHub(normalizeInput({ repos: ['openai/openai-node'], includeLatestRelease: false }), {
         client: { get: async () => { requests += 1; return { outcome: 'not_found' }; } },
         pushData: async () => { throw new Error('must not bill'); },
         updateStatus: async () => undefined,
@@ -166,4 +168,23 @@ test('stops at the internal runtime guard before starting more work', async () =
     assert.equal(requests, 0);
     assert.equal(result.runtimeLimitReached, true);
     assert.equal(result.status.status, 'stopped_runtime_limit');
+});
+
+test('adds the latest release and tolerates a repository with no releases', async () => {
+    const saved: GitHubRecord[] = [];
+    const client: GitHubApi = {
+        async get(path) {
+            if (path.endsWith('/releases/latest')) return { outcome: 'not_found' };
+            return { outcome: 'ok', data: repo('openai/openai-node', 1) };
+        },
+    };
+    const result = await scrapeGitHub(normalizeInput({ repos: ['openai/openai-node'] }), {
+        client,
+        pushData: async (record) => { saved.push(record); return { chargedCount: 1, eventChargeLimitReached: false }; },
+        updateStatus: async () => undefined,
+        log: logger,
+    });
+    assert.equal(result.status.status, 'succeeded');
+    assert.equal(saved[0].entityType, 'repo');
+    if (saved[0].entityType === 'repo') assert.equal(saved[0].latestReleaseStatus, 'none');
 });

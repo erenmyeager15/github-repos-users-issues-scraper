@@ -1,6 +1,6 @@
 {
-  "title": "GitHub Repos, Users & Issues Scraper",
-  "description": "Scrape public GitHub repository and organization/user metadata via the official GitHub API. Start with one repo or user; add a token only for larger runs.",
+  "title": "GitHub Repository Monitor - Releases, Issues & Repos",
+  "description": "Monitor public GitHub repositories through the official API with release, issue, push, and popularity-change signals. Also collect user and organization profiles.",
   "type": "object",
   "schemaVersion": 1,
   "additionalProperties": false,
@@ -60,6 +60,39 @@
       "default": 20,
       "minimum": 0,
       "maximum": 100
+    },
+    "includeLatestRelease": {
+      "title": "Include Latest Release",
+      "description": "Add the latest public GitHub release to each repository row. Repeated watchlist runs flag a newly observed release.",
+      "type": "boolean",
+      "editor": "checkbox",
+      "default": true
+    },
+    "trackChanges": {
+      "title": "Track Changes",
+      "description": "Keep bounded private history and compare stars, forks, open issues, pushes, releases, license, branch, and archive state on repeat runs.",
+      "type": "boolean",
+      "editor": "checkbox",
+      "default": true
+    },
+    "monitorName": {
+      "title": "Watchlist Name",
+      "description": "Stable private watchlist name. Reuse it in scheduled runs to compare with the previous successful observation.",
+      "type": "string",
+      "editor": "textfield",
+      "default": "github-repository-watchlist",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9 ._-]*$"
+    },
+    "observationHistoryLimit": {
+      "title": "History Per Repository",
+      "description": "Maximum successful observations retained privately for each repository in this watchlist.",
+      "type": "integer",
+      "editor": "number",
+      "default": 12,
+      "minimum": 2,
+      "maximum": 50
     },
     "includeUserRepos": {
       "title": "Include User Repositories",
