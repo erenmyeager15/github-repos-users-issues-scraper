@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { GitHubApi } from './github-client.js';
+import { GitHubApiError, type GitHubApi } from './github-client.js';
 import { normalizeInput } from './input.js';
-import { scrapeGitHub } from './scraper.js';
+import { DeliveredRecordError, scrapeGitHub } from './scraper.js';
 import type { ChargeResult, GitHubRecord, GitHubRunStatus } from './types.js';
 
 const logger = { info: () => undefined, warning: () => undefined };
 const repo = (fullName: string, id: number) => ({
     id,
+    private: false,
+    visibility: 'public',
     full_name: fullName,
     name: fullName.split('/')[1],
     owner: { login: fullName.split('/')[0] },
@@ -101,39 +103,11 @@ test('fails honestly on malformed optional nested data and records diagnostics',
     assert.equal(statuses.at(-1)?.recordsSaved, 0);
 });
 
-test('saves a validated user record with optional repositories', async () => {
-    const saved: GitHubRecord[] = [];
-    const client: GitHubApi = {
-        async get(path) {
-            if (path.includes('/repos?')) return { outcome: 'ok', data: [repo('torvalds/linux', 2)] };
-            return {
-                outcome: 'ok',
-                data: {
-                    id: 1,
-                    login: 'torvalds',
-                    type: 'User',
-                    html_url: 'https://github.com/torvalds',
-                    followers: 100,
-                    created_at: '2008-01-01T00:00:00Z',
-                    updated_at: '2026-01-01T00:00:00Z',
-                },
-            };
-        },
-    };
-    const result = await scrapeGitHub(normalizeInput({
-        users: ['torvalds'],
-        includeUserRepos: true,
-        maxReposPerUser: 1,
-        includeLatestRelease: false,
-    }), {
-        client,
-        pushData: async (record) => { saved.push(record); return { chargedCount: 1, eventChargeLimitReached: false }; },
-        updateStatus: async () => undefined,
-        log: logger,
-    });
-    assert.equal(result.status.usersSaved, 1);
-    assert.equal(saved[0].entityType, 'user');
-    if (saved[0].entityType === 'user') assert.equal(saved[0].reposScrapedCount, 1);
+test('rejects removed user/profile path even with fabricated normalized input', async()=>{
+ const input=normalizeInput({repos:['openai/openai-node']});
+ input.users=['fixture'];let calls=0;
+ await assert.rejects(scrapeGitHub(input,{client:{get:async()=>{calls++;throw Error('no request');}},pushData:async()=>{throw Error('no charge');},updateStatus:async()=>undefined,log:logger}),/Public repository monitoring only/);
+ assert.equal(calls,0);
 });
 
 test('does not save or bill a private repository exposed by a supplied token', async () => {
@@ -187,4 +161,29 @@ test('adds the latest release and tolerates a repository with no releases', asyn
     assert.equal(result.status.status, 'succeeded');
     assert.equal(saved[0].entityType, 'repo');
     if (saved[0].entityType === 'repo') assert.equal(saved[0].latestReleaseStatus, 'none');
+});
+
+
+test('zero event capacity makes no source requests, not even search',async()=>{
+ let requests=0,pushes=0;
+ const result=await scrapeGitHub(normalizeInput({repos:[],searchQueries:['fixture']}),{client:{get:async()=>{requests++;return {outcome:'not_found'};}},pushData:async()=>{pushes++;return {chargedCount:1,eventChargeLimitReached:false};},availableProductEvents:()=>0,updateStatus:async()=>undefined,log:logger});
+ assert.equal(result.status.status,'stopped_spending_limit');assert.equal(requests,0);assert.equal(pushes,0);
+});
+test('unsafe private or unverified visibility never requests nested data or bills',async()=>{
+ for(const raw of [{...repo('owner/repo',1),private:true},{...repo('owner/repo',1),private:undefined},{...repo('owner/repo',1),visibility:'internal'}]){
+  let calls=0,pushes=0;const r=await scrapeGitHub(normalizeInput({repos:['owner/repo'],includeIssues:true}),{client:{get:async()=>{calls++;return {outcome:'ok',data:raw};}},pushData:async()=>{pushes++;return {chargedCount:1,eventChargeLimitReached:false};},updateStatus:async()=>undefined,log:logger});
+  assert.equal(calls,1);assert.equal(pushes,0);assert.equal(r.status.nonPublicSkipped,1);
+ }
+});
+test('nested release rate limit stops without charging or trying other repos',async()=>{
+ let calls=0,pushes=0;const statuses:GitHubRunStatus[]=[];
+ await assert.rejects(scrapeGitHub(normalizeInput({repos:['owner/repo','owner/other'],maxResults:2}),{client:{get:async path=>{calls++;if(path.endsWith('/releases/latest'))throw new GitHubApiError('Rate limited',429,'rate_limit');return {outcome:'ok',data:repo('owner/repo',1)};}},pushData:async()=>{pushes++;return {chargedCount:1,eventChargeLimitReached:false};},updateStatus:async status=>{statuses.push(status);},log:logger}),/Rate limited/);
+ assert.equal(calls,2);assert.equal(pushes,0);assert.equal(statuses.at(-1)?.status,'failed');
+});
+
+
+test('delivered paid row is counted when a later watchlist persistence operation fails', async()=>{
+ const statuses:GitHubRunStatus[]=[];let pushes=0;
+ await assert.rejects(scrapeGitHub(normalizeInput({repos:['owner/repo'],includeLatestRelease:false}),{client:{get:async()=>({outcome:'ok',data:repo('owner/repo',1)})},pushData:async()=>{pushes++;throw new DeliveredRecordError({chargedCount:1,eventChargeLimitReached:false});},updateStatus:async status=>{statuses.push(status);},log:logger}),/row delivered/);
+ assert.equal(pushes,1);assert.equal(statuses.at(-1)?.status,'failed');assert.equal(statuses.at(-1)?.recordsSaved,1);
 });

@@ -1,54 +1,18 @@
-# GitHub Scraper Promotion Notes
+# GitHub Repository Monitor promotion notes
 
-## Positioning
+Position as a public-repository monitor for engineering teams, open-source program offices and technical research. Track project metrics, release/issue activity and repository-change history through GitHub's documented public REST API. Do not promote profile harvesting, personal contact data, private repositories, token/proxy rotation, high-volume access or spam.
 
-Promote this as an official-API GitHub metadata scraper for public repositories, users, organizations, and optional nested issues.
+## Demo (after verified release gates)
 
-Best-fit buyers:
+- Use one public repository and maxResults=1, direct unauthenticated access, issues disabled.
+- Show a real baseline row only after the capped, genuine smoke succeeds.
+- Explain that public requests are limited by GitHub, no token or proxy is required or supported in this revision, and unchanged saved rows are billed.
+- Show project metadata and CSV/Markdown change reports. Do not promise exhaustive history or automatic high-volume monitoring.
 
-- Open-source program offices.
-- Developer-tool teams researching ecosystems.
-- Technical due-diligence analysts.
-- Engineering and data teams tracking repository activity.
+## Search keywords
 
-Avoid positioning it as a spam, scraping-private-repos, or personal-contact enrichment tool.
+GitHub repository monitor, GitHub release monitor, repository change tracking, open-source project metrics, GitHub API data export, GitHub to CSV.
 
-## Short Video Ideas
+## Short copy
 
-1. "Export GitHub repository metadata to CSV with Apify"
-2. "Scrape public GitHub repos with the official API"
-3. "Track open-source projects by stars, language, topics, and issues"
-
-## Suggested Demo Flow
-
-1. Open the Actor.
-2. Use `openai/openai-node`.
-3. Keep issues disabled and `maxResults: 1`.
-4. Run the Actor.
-5. Show repository fields and export options.
-6. Mention that a GitHub token is best for larger runs.
-
-## SEO Keywords
-
-- GitHub scraper
-- GitHub repository scraper
-- GitHub API data export
-- scrape GitHub repos
-- open source intelligence
-- GitHub to CSV
-
-## Short Social Copy
-
-Built a GitHub Scraper for Apify using the official GitHub API.
-
-Input:
-- repo names
-- usernames/orgs
-- search queries
-
-Output:
-- stars, forks, topics, language, license
-- public repo metadata
-- optional issues and user repos
-
-Useful for open-source research, project monitoring, and technical market analysis.
+Track public GitHub repository changes with bounded watchlists and project-level metadata from the official public REST API. Review stars, forks, releases, issues and pushes in structured CSV or Markdown reports. No profiles, private repositories, source-limit bypass or credential collection.

@@ -3,7 +3,7 @@ import { createGitHubClient } from './github-client.js';
 import { normalizeInput } from './input.js';
 import { applyRepositoryMonitoring, historyRecordKey, historyStoreName } from './monitoring.js';
 import { buildChangeCsv, buildChangeReport } from './report.js';
-import { scrapeGitHub, wasPushedRecordSaved } from './scraper.js';
+import { DeliveredRecordError, scrapeGitHub, wasPushedRecordSaved } from './scraper.js';
 import type { ActorInput, GitHubRecord, GitHubRunStatus, RepoHistoryState, RepoRecord } from './types.js';
 
 await Actor.main(async () => {
@@ -17,35 +17,11 @@ await Actor.main(async () => {
     }
 
     try {
-        const proxyConfiguration = input.proxyConfiguration.useApifyProxy || input.proxyConfiguration.proxyUrls?.length
-            ? await Actor.createProxyConfiguration(input.proxyConfiguration as never)
-            : undefined;
+        const availableProductEvents = () => Actor.getChargingManager().calculateMaxEventChargeCountWithinLimit('repo-scraped');
+        log.info('Starting public GitHub repository monitoring via the official REST API.');
+        const client = createGitHubClient();
 
-        if (!input.githubToken) {
-            log.warning('No GitHub token provided. Public unauthenticated API requests are limited to 60 per hour per source IP.');
-        }
-        log.info('Starting GitHub REST API scrape.', {
-            repositories: input.repos.length,
-            usersOrOrganizations: input.users.length,
-            searchQueries: input.searchQueries.length,
-            includeIssues: input.includeIssues,
-            includeLatestRelease: input.includeLatestRelease,
-            trackChanges: input.trackChanges,
-            monitorName: input.trackChanges ? input.monitorName : null,
-            includeUserRepos: input.includeUserRepos,
-            maxResults: input.maxResults,
-            authenticated: Boolean(input.githubToken),
-            proxyEnabled: Boolean(proxyConfiguration),
-        });
-
-        const client = createGitHubClient({
-            token: input.githubToken,
-            proxyUrlProvider: proxyConfiguration
-                ? async () => (await proxyConfiguration.newUrl()) ?? null
-                : undefined,
-        });
-
-        const historyStore = input.trackChanges
+        const historyStore = input.trackChanges && availableProductEvents() >= 1
             ? await Actor.openKeyValueStore(historyStoreName(input.monitorName))
             : null;
         const repositoryRows: RepoRecord[] = [];
@@ -60,21 +36,22 @@ await Actor.main(async () => {
 
         const result = await scrapeGitHub(input, {
             client,
+            availableProductEvents,
             pushData: async (record, eventName) => {
                 let outputRecord: GitHubRecord = record;
                 let nextState: RepoHistoryState | null = null;
+                let priorState: RepoHistoryState | null = null;
                 let stateKey: string | null = null;
                 if (record.entityType === 'repo' && historyStore) {
                     stateKey = historyRecordKey(record.fullName ?? `repo-${record.repoId ?? 'unknown'}`);
                     let previousState: RepoHistoryState | null = null;
                     try {
                         previousState = await historyStore.getValue<RepoHistoryState>(stateKey);
-                    } catch (error) {
+                    } catch {
                         monitoring.readFailures += 1;
-                        log.warning(`Could not read private history for ${record.fullName}; saving a fresh baseline.`, {
-                            reason: sanitizedErrorMessage(error),
-                        });
+                        throw new Error('Could not read watchlist history; stopped before billing this row.');
                     }
+                    priorState = previousState;
                     const monitored = applyRepositoryMonitoring(record, previousState, input.observationHistoryLimit);
                     outputRecord = monitored.record;
                     nextState = monitored.nextState;
@@ -89,12 +66,12 @@ await Actor.main(async () => {
                     if (outputRecord.monitoringStatus === 'partial') monitoring.partial += 1;
                     if (historyStore && nextState && stateKey) {
                         try {
+                            const latest = await historyStore.getValue<RepoHistoryState>(stateKey);
+                            if (JSON.stringify(latest) !== JSON.stringify(priorState)) throw new Error('Watchlist changed concurrently.');
                             await historyStore.setValue(stateKey, nextState);
-                        } catch (error) {
+                        } catch {
                             monitoring.writeFailures += 1;
-                            log.warning(`Saved ${outputRecord.fullName}, but could not persist its private watchlist history.`, {
-                                reason: sanitizedErrorMessage(error),
-                            });
+                            throw new DeliveredRecordError(chargeResult);
                         }
                     }
                 }
@@ -128,7 +105,7 @@ await Actor.main(async () => {
         } else if (result.runtimeLimitReached) {
             await Actor.setStatusMessage(`Stopped at the safe runtime limit after ${result.status.recordsSaved} GitHub record(s).`);
         } else if (result.status.recordsSaved === 0) {
-            await Actor.setStatusMessage('No matching public GitHub repositories, users, or organizations were found.');
+            await Actor.setStatusMessage('No matching public GitHub repositories were found.');
         } else {
             await Actor.setStatusMessage(`Finished with ${result.status.recordsSaved} GitHub record(s).`);
         }

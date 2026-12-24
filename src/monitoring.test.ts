@@ -47,15 +47,15 @@ test('creates a baseline then reports an unchanged repeat', () => {
 });
 
 test('detects metric, push, release, and new issue changes', () => {
-    const issue1 = mapIssue({ number: 1, title: 'First', state: 'open', html_url: 'https://github.com/openai/openai-node/issues/1' });
-    const issue2 = mapIssue({ number: 2, title: 'Second', state: 'open', html_url: 'https://github.com/openai/openai-node/issues/2' });
+    const issue1 = mapIssue({ number: 1, title: 'First', state: 'open', created_at:'2026-10-09T00:00:00Z', html_url: 'https://github.com/openai/openai-node/issues/1' });
+    const issue2 = mapIssue({ number: 2, title: 'Second', state: 'open', created_at:'2026-10-11T00:00:00Z', html_url: 'https://github.com/openai/openai-node/issues/2' });
     const first = applyRepositoryMonitoring(
-        mapRepo(rawRepo(), [issue1], '2026-10-10T00:00:00Z', release(1, 'v1'), 'found'),
+        mapRepo(rawRepo(), [issue1], '2026-10-10T00:00:00Z', release(1, 'v1'), 'found','found','2026-10-10T00:00:00Z'),
         null,
         12,
     );
     const second = applyRepositoryMonitoring(
-        mapRepo(rawRepo(15, 3, 2, '2026-10-11T00:00:00Z'), [issue2, issue1], '2026-10-11T01:00:00Z', release(2, 'v2'), 'found'),
+        mapRepo(rawRepo(15, 3, 2, '2026-10-11T00:00:00Z'), [issue2, issue1], '2026-10-11T01:00:00Z', release(2, 'v2'), 'found','found','2026-10-11T00:00:00Z'),
         first.nextState,
         12,
     );
@@ -90,4 +90,51 @@ test('isolates named watchlists and repository state keys', () => {
     assert.equal(historyStoreName('A'), historyStoreName('a'));
     assert.notEqual(historyStoreName('a'), historyStoreName('b'));
     assert.notEqual(historyRecordKey('openai/openai-node'), historyRecordKey('facebook/react'));
+});
+
+
+test('disabled release lookups do not create deletion or spurious reappearance alerts',()=>{
+ const first=applyRepositoryMonitoring(mapRepo(rawRepo(),[],'2026-10-10T00:00:00Z',release(1,'v1'),'found'),null,12);
+ const skipped=applyRepositoryMonitoring(mapRepo(rawRepo(),[],'2026-10-11T00:00:00Z',null,'not_requested'),first.nextState,12);
+ assert.equal(skipped.record.monitoringStatus,'unchanged');assert.equal(skipped.nextState.history.at(-1)?.latestReleaseTag,'v1');
+ const resumed=applyRepositoryMonitoring(mapRepo(rawRepo(),[],'2026-10-12T00:00:00Z',release(1,'v1'),'found'),skipped.nextState,12);
+ assert.equal(resumed.record.isNewRelease,false);assert.deepEqual(resumed.record.changeSignals,[]);
+});
+test('first enabled issues lookup is baseline; widening issue window never alerts on older issues',()=>{
+ const older=mapIssue({number:1,created_at:'2026-10-01T00:00:00Z'});
+ const first=applyRepositoryMonitoring(mapRepo(rawRepo(),[],'2026-10-10T00:00:00Z',null,'none','not_requested'),null,12);
+ const enabled=applyRepositoryMonitoring(mapRepo(rawRepo(),[older],'2026-10-11T00:00:00Z',null,'none','found','2026-10-11T00:00:00Z'),first.nextState,12);
+ assert.equal(enabled.record.newIssuesCount,0);
+ const older2=mapIssue({number:2,created_at:'2026-10-02T00:00:00Z'});
+ const wide=applyRepositoryMonitoring(mapRepo(rawRepo(),[older,older2],'2026-10-12T00:00:00Z',null,'none','found','2026-10-12T00:00:00Z'),enabled.nextState,12);
+ assert.equal(wide.record.newIssuesCount,0);
+});
+
+
+test('malformed watchlist is not silently overwritten as a fresh baseline',()=>{
+ const state=applyRepositoryMonitoring(mapRepo(rawRepo(),[]),null,12).nextState;
+ state.history[0].issueNumbers=undefined as unknown as number[];
+ assert.throws(()=>applyRepositoryMonitoring(mapRepo(rawRepo(),[]),state,12),/Invalid saved watchlist/);
+});
+
+
+test('explicit null license clears known value; omitted archive/ license do not invent change',()=>{
+ const base=applyRepositoryMonitoring(mapRepo({...rawRepo(),license:{spdx_id:'MIT'},archived:true},[]),null,12);
+ const omitted=applyRepositoryMonitoring(mapRepo({...rawRepo(),license:undefined,archived:undefined},[]),base.nextState,12);
+ assert.equal(omitted.record.monitoringStatus,'partial');
+ assert.ok(!omitted.record.changeSignals.includes('archive_status_changed'));assert.ok(!omitted.record.changeSignals.includes('license_changed'));
+ assert.equal(omitted.nextState.history.at(-1)?.isArchived,true);assert.equal(omitted.nextState.history.at(-1)?.license,'MIT');
+ const cleared=applyRepositoryMonitoring(mapRepo({...rawRepo(),license:null,archived:false},[]),omitted.nextState,12);
+ assert.ok(cleared.record.changeSignals.includes('license_changed'));assert.ok(cleared.record.changeSignals.includes('archive_status_changed'));
+ assert.equal(cleared.nextState.history.at(-1)?.license,null);assert.equal(cleared.nextState.history.at(-1)?.licenseKnown,true);
+});
+test('issue coverage uses actual request start and inclusive second with stable ID deduplication',()=>{
+ const firstIssue=mapIssue({number:1,created_at:'2026-10-10T00:00:00Z'});
+ const first=applyRepositoryMonitoring(mapRepo(rawRepo(),[firstIssue],'2026-10-10T00:00:03Z',null,'none','found','2026-10-10T00:00:00.900Z'),null,12);
+ const sameSecond=mapIssue({number:2,created_at:'2026-10-10T00:00:00Z'});
+ const between=mapIssue({number:3,created_at:'2026-10-10T00:00:02Z'});
+ const second=applyRepositoryMonitoring(mapRepo(rawRepo(),[firstIssue,sameSecond,between],'2026-10-10T00:00:05Z',null,'none','found','2026-10-10T00:00:04Z'),first.nextState,12);
+ assert.deepEqual(second.record.newIssues.map(i=>i.number),[2,3]);
+ const third=applyRepositoryMonitoring(mapRepo(rawRepo(),[sameSecond,between],'2026-10-10T00:00:06Z',null,'none','found','2026-10-10T00:00:05Z'),second.nextState,12);
+ assert.equal(third.record.newIssuesCount,0);
 });

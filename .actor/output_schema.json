@@ -1,19 +1,19 @@
 {
   "actorOutputSchemaVersion": 1,
-  "title": "GitHub Scraper Output",
-  "description": "Structured GitHub records and recurring repository-change intelligence from the official GitHub API.",
+  "title": "GitHub Repository Monitor Output",
+  "description": "Public repository-level project metadata and recurring repository-change intelligence from the official GitHub REST API.",
   "type": "object",
   "properties": {
     "results": {
       "type": "string",
-      "title": "GitHub repository and user records",
-      "description": "Clean dataset items containing public GitHub repository metadata, user or organization profile data, URLs, counts, topics, and optional nested issue or repository summaries.",
+      "title": "Public GitHub repository records",
+      "description": "Public repository metadata, project URLs, counts, topics, and optional nested issue/release metadata. No profile records or individual author/contact fields.",
       "template": "{{links.apiDefaultDatasetUrl}}/items"
     },
     "runStatus": {
       "type": "string",
       "title": "Run diagnostics",
-      "description": "Machine-readable outcome, saved repository and user counts, search progress, deduplication, not-found or non-public targets, stop reason, and sanitized failure details.",
+      "description": "Machine-readable outcome, saved repository count, search progress, duplicate/not-found/non-public targets, stop reason and sanitized errors.",
       "template": "{{links.apiDefaultKeyValueStoreUrl}}/records/RUN_STATUS"
     },
     "changeReport": {

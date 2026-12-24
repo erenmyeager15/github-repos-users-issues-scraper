@@ -1,11 +1,16 @@
 {
-  "repos": ["facebook/react"],
-  "users": ["torvalds"],
+  "repos": [
+    "facebook/react"
+  ],
+  "users": [],
   "searchQueries": [],
   "includeIssues": true,
   "maxIssuesPerRepo": 3,
-  "includeUserRepos": true,
+  "includeUserRepos": false,
   "maxReposPerUser": 3,
   "maxResults": 10,
-  "proxyConfiguration": { "useApifyProxy": true }
+  "proxyConfiguration": {
+    "useApifyProxy": false
+  },
+  "githubToken": ""
 }

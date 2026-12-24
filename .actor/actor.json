@@ -2,9 +2,12 @@
   "actorSpecification": 1,
   "name": "github-repos-users-issues-scraper",
   "title": "GitHub Repository Monitor - Releases, Issues & Repos",
-  "description": "Monitor public GitHub repositories through the official API. Detect new releases, issues, pushes, and star/fork changes with bounded private history and CSV reports; also collect user and organization profiles.",
+  "description": "Monitor public GitHub repositories using the official REST API. Track releases, issue and pull-request activity, pushes, stars and forks with private bounded watchlists and CSV reports. Repository-only, direct public access.",
   "version": "1.1",
-  "categories": ["DEVELOPER_TOOLS", "BUSINESS"],
+  "categories": [
+    "DEVELOPER_TOOLS",
+    "BUSINESS"
+  ],
   "categoriesVersion": "1.0.0",
   "dockerfile": "Dockerfile",
   "input": "../INPUT_SCHEMA.json",
@@ -17,62 +20,142 @@
         "repos": {
           "title": "Repositories",
           "transformation": {
-            "fields": ["fullName", "monitoringStatus", "changeSignals", "starDelta", "forkDelta", "openIssuesDelta", "latestReleaseTag", "latestReleasePublishedAt", "isNewRelease", "newIssuesCount", "owner", "description", "language", "stars", "forks", "watchers", "openIssues", "license", "topics", "isFork", "isArchived", "createdAt", "pushedAt", "url", "issuesScrapedCount", "scrapedAt"]
+            "fields": [
+              "fullName",
+              "monitoringStatus",
+              "changeSignals",
+              "starDelta",
+              "forkDelta",
+              "openIssuesDelta",
+              "latestReleaseTag",
+              "latestReleasePublishedAt",
+              "isNewRelease",
+              "newIssuesCount",
+              "owner",
+              "description",
+              "language",
+              "stars",
+              "forks",
+              "watchers",
+              "openIssues",
+              "license",
+              "topics",
+              "isFork",
+              "isArchived",
+              "createdAt",
+              "pushedAt",
+              "url",
+              "issuesScrapedCount",
+              "scrapedAt"
+            ]
           },
           "display": {
             "component": "table",
             "properties": {
-              "fullName": { "label": "Repo", "format": "text" },
-              "monitoringStatus": { "label": "Watch Status", "format": "text" },
-              "changeSignals": { "label": "Change Signals", "format": "array" },
-              "starDelta": { "label": "Star Change", "format": "number" },
-              "forkDelta": { "label": "Fork Change", "format": "number" },
-              "openIssuesDelta": { "label": "Open Issue Change", "format": "number" },
-              "latestReleaseTag": { "label": "Latest Release", "format": "text" },
-              "latestReleasePublishedAt": { "label": "Release Published", "format": "date" },
-              "isNewRelease": { "label": "New Release", "format": "boolean" },
-              "newIssuesCount": { "label": "New Issues / PRs", "format": "number" },
-              "owner": { "label": "Owner", "format": "text" },
-              "description": { "label": "Description", "format": "text" },
-              "language": { "label": "Language", "format": "text" },
-              "stars": { "label": "Stars", "format": "number" },
-              "forks": { "label": "Forks", "format": "number" },
-              "watchers": { "label": "Watchers", "format": "number" },
-              "openIssues": { "label": "Open Issues", "format": "number" },
-              "license": { "label": "License", "format": "text" },
-              "topics": { "label": "Topics", "format": "array" },
-              "isFork": { "label": "Fork", "format": "boolean" },
-              "isArchived": { "label": "Archived", "format": "boolean" },
-              "createdAt": { "label": "Created", "format": "date" },
-              "pushedAt": { "label": "Last Push", "format": "date" },
-              "url": { "label": "URL", "format": "link" },
-              "issuesScrapedCount": { "label": "Issues", "format": "number" },
-              "scrapedAt": { "label": "Scraped At", "format": "text" }
-            }
-          }
-        },
-        "users": {
-          "title": "Users and organizations",
-          "transformation": {
-            "fields": ["login", "name", "type", "company", "location", "followers", "following", "publicRepos", "publicGists", "createdAt", "updatedAt", "url", "reposScrapedCount", "scrapedAt"]
-          },
-          "display": {
-            "component": "table",
-            "properties": {
-              "login": { "label": "Login", "format": "text" },
-              "name": { "label": "Name", "format": "text" },
-              "type": { "label": "Type", "format": "text" },
-              "company": { "label": "Company", "format": "text" },
-              "location": { "label": "Location", "format": "text" },
-              "followers": { "label": "Followers", "format": "number" },
-              "following": { "label": "Following", "format": "number" },
-              "publicRepos": { "label": "Public Repos", "format": "number" },
-              "publicGists": { "label": "Public Gists", "format": "number" },
-              "createdAt": { "label": "Created", "format": "date" },
-              "updatedAt": { "label": "Updated", "format": "date" },
-              "url": { "label": "URL", "format": "link" },
-              "reposScrapedCount": { "label": "Nested Repos", "format": "number" },
-              "scrapedAt": { "label": "Scraped At", "format": "text" }
+              "fullName": {
+                "label": "Repo",
+                "format": "text"
+              },
+              "monitoringStatus": {
+                "label": "Watch Status",
+                "format": "text"
+              },
+              "changeSignals": {
+                "label": "Change Signals",
+                "format": "array"
+              },
+              "starDelta": {
+                "label": "Star Change",
+                "format": "number"
+              },
+              "forkDelta": {
+                "label": "Fork Change",
+                "format": "number"
+              },
+              "openIssuesDelta": {
+                "label": "Open Issue Change",
+                "format": "number"
+              },
+              "latestReleaseTag": {
+                "label": "Latest Release",
+                "format": "text"
+              },
+              "latestReleasePublishedAt": {
+                "label": "Release Published",
+                "format": "date"
+              },
+              "isNewRelease": {
+                "label": "New Release",
+                "format": "boolean"
+              },
+              "newIssuesCount": {
+                "label": "New Issues / PRs",
+                "format": "number"
+              },
+              "owner": {
+                "label": "Owner",
+                "format": "text"
+              },
+              "description": {
+                "label": "Description",
+                "format": "text"
+              },
+              "language": {
+                "label": "Language",
+                "format": "text"
+              },
+              "stars": {
+                "label": "Stars",
+                "format": "number"
+              },
+              "forks": {
+                "label": "Forks",
+                "format": "number"
+              },
+              "watchers": {
+                "label": "Watchers",
+                "format": "number"
+              },
+              "openIssues": {
+                "label": "Open Issues",
+                "format": "number"
+              },
+              "license": {
+                "label": "License",
+                "format": "text"
+              },
+              "topics": {
+                "label": "Topics",
+                "format": "array"
+              },
+              "isFork": {
+                "label": "Fork",
+                "format": "boolean"
+              },
+              "isArchived": {
+                "label": "Archived",
+                "format": "boolean"
+              },
+              "createdAt": {
+                "label": "Created",
+                "format": "date"
+              },
+              "pushedAt": {
+                "label": "Last Push",
+                "format": "date"
+              },
+              "url": {
+                "label": "URL",
+                "format": "link"
+              },
+              "issuesScrapedCount": {
+                "label": "Issues",
+                "format": "number"
+              },
+              "scrapedAt": {
+                "label": "Scraped At",
+                "format": "text"
+              }
             }
           }
         }
@@ -85,7 +168,7 @@
       "actorChargeEvents": {
         "repo-scraped": {
           "eventTitle": "Repository scraped",
-          "eventDescription": "Charged once for each clean GitHub repository or user profile saved to a dataset. Release data, private watchlist comparisons, nested issues, and user repositories are included when enabled.",
+          "eventDescription": "Charged once for each public repository row saved. Optional nested project issue and release metadata and watchlist comparisons included.",
           "eventPriceUsd": 0.002,
           "isPrimaryEvent": true,
           "isOneTimeEvent": false
@@ -93,7 +176,7 @@
         "apify-actor-start": {
           "eventTitle": "Actor start",
           "eventDescription": "Charged when the Actor starts running. Number of events charged depends on Actor memory (one event per GB, minimum one event).",
-          "eventPriceUsd": 0.00005,
+          "eventPriceUsd": 5e-05,
           "isPrimaryEvent": false,
           "isOneTimeEvent": true
         }

@@ -14,6 +14,8 @@ export function mapRepo(
     scrapedAt = new Date().toISOString(),
     latestRelease: LatestReleaseRecord | null = null,
     latestReleaseStatus: ReleaseLookupStatus = 'not_requested',
+    issuesLookupStatus: 'found'|'not_requested'|'unavailable' = issues.length ? 'found' : 'not_requested',
+    issuesObservedAt?:string,
 ): RepoRecord {
     const repository = asObject(value);
     const owner = asObject(repository?.owner);
@@ -33,14 +35,17 @@ export function mapRepo(
         watchers: finiteNumber(repository?.subscribers_count ?? repository?.watchers_count),
         openIssues: finiteNumber(repository?.open_issues_count),
         license: cleanText(license?.spdx_id ?? license?.key, 100),
+        licenseKnown: repository?.license === null || cleanText(license?.spdx_id ?? license?.key,100) !== null,
         topics: uniqueCleanStrings(repository?.topics, 100, 100),
         isFork: repository?.fork === true,
-        isArchived: repository?.archived === true,
+        isArchived: typeof repository?.archived === 'boolean' ? repository.archived : null,
         defaultBranch: cleanText(repository?.default_branch, 255),
         createdAt: isoTimestamp(repository?.created_at),
         updatedAt: isoTimestamp(repository?.updated_at),
         pushedAt: isoTimestamp(repository?.pushed_at),
         issuesScrapedCount: issues.length,
+        issuesLookupStatus,
+        issuesObservedAt,
         issues,
         latestReleaseStatus,
         latestRelease,
@@ -63,12 +68,12 @@ export function mapRepo(
 
 export function mapLatestRelease(value: unknown): LatestReleaseRecord {
     const release = asObject(value);
-    const author = asObject(release?.author);
+    if (release?.draft === true) throw new Error('Draft releases are not public monitoring data.');
     return {
         releaseId: finiteNumber(release?.id),
         tagName: cleanText(release?.tag_name, 255),
         name: cleanText(release?.name, 500),
-        author: cleanText(author?.login, 39),
+        author: null,
         isPrerelease: release?.prerelease === true,
         publishedAt: isoTimestamp(release?.published_at),
         url: safeHttpUrl(release?.html_url, 'github.com'),
@@ -77,13 +82,12 @@ export function mapLatestRelease(value: unknown): LatestReleaseRecord {
 
 export function mapIssue(value: unknown): IssueRecord {
     const issue = asObject(value);
-    const user = asObject(issue?.user);
     return {
         number: finiteNumber(issue?.number),
         title: cleanText(issue?.title, 1_000),
         state: cleanText(issue?.state, 30),
         isPullRequest: asObject(issue?.pull_request) !== null,
-        author: cleanText(user?.login, 39),
+        author: null,
         commentsCount: finiteNumber(issue?.comments),
         labels: normalizeLabels(issue?.labels),
         createdAt: isoTimestamp(issue?.created_at),
@@ -105,30 +109,8 @@ export function mapUserRepo(value: unknown): UserRepoSummary {
     };
 }
 
-export function mapUser(value: unknown, repos: UserRepoSummary[], scrapedAt = new Date().toISOString()): UserRecord {
-    const user = asObject(value);
-    return {
-        entityType: 'user',
-        userId: finiteNumber(user?.id),
-        login: cleanText(user?.login, 39),
-        name: cleanText(user?.name, 255),
-        type: cleanText(user?.type, 30),
-        company: cleanText(user?.company, 255),
-        blog: safeHttpUrl(user?.blog),
-        location: cleanText(user?.location, 255),
-        bio: cleanText(user?.bio, 1_000),
-        followers: finiteNumber(user?.followers),
-        following: finiteNumber(user?.following),
-        publicRepos: finiteNumber(user?.public_repos),
-        publicGists: finiteNumber(user?.public_gists),
-        url: safeHttpUrl(user?.html_url, 'github.com'),
-        avatarUrl: safeHttpUrl(user?.avatar_url),
-        createdAt: isoTimestamp(user?.created_at),
-        updatedAt: isoTimestamp(user?.updated_at),
-        reposScrapedCount: repos.length,
-        repos,
-        scrapedAt,
-    };
+export function mapUser(_value: unknown, _repos: UserRepoSummary[], _scrapedAt = new Date().toISOString()): UserRecord {
+    throw new Error('User profile collection is disabled.');
 }
 
 export function validateGitHubRecord(record: GitHubRecord): string[] {
@@ -142,7 +124,9 @@ export function validateGitHubRecord(record: GitHubRecord): string[] {
         if (!record.fullName || !/^[^/\s]+\/[^/\s]+$/.test(record.fullName)) errors.push('fullName is invalid.');
         if (!record.name) errors.push('name is required.');
         if (!record.owner) errors.push('owner is required.');
-        if (!isGitHubUrl(record.url, 2)) errors.push('url must be a GitHub repository URL.');
+        if (record.fullName?.toLowerCase() !== ((record.owner??'')+'/'+(record.name??'')).toLowerCase()) errors.push('Repository owner/name identity does not match.');
+        if (!isGitHubUrl(record.url, 2) || !record.fullName || !record.url
+            || new URL(record.url).pathname.replace(/\/$/,'').toLowerCase() !== '/' + record.fullName.toLowerCase()) errors.push('url must be the matching GitHub repository URL.');
         if (!isTimestampOrNull(record.createdAt) || record.createdAt === null) errors.push('createdAt must be a valid timestamp.');
         if (!isTimestampOrNull(record.updatedAt) || record.updatedAt === null) errors.push('updatedAt must be a valid timestamp.');
         if (record.issuesScrapedCount !== record.issues.length) errors.push('issuesScrapedCount does not match issues.');
@@ -152,7 +136,7 @@ export function validateGitHubRecord(record: GitHubRecord): string[] {
             else {
                 if (!positiveInteger(record.latestRelease.releaseId)) errors.push('Latest release ID must be a positive integer.');
                 if (!record.latestRelease.tagName) errors.push('Latest release tag is required.');
-                if (!isGitHubReleaseUrl(record.latestRelease.url)) errors.push('Latest release URL must be a GitHub release URL.');
+                if (!isGitHubReleaseUrl(record.latestRelease.url,record.fullName,record.latestRelease.tagName)) errors.push('Latest release URL must match the repository and release tag.');
             }
         }
         for (const field of ['stars', 'forks', 'watchers', 'openIssues'] as const) {
@@ -162,25 +146,12 @@ export function validateGitHubRecord(record: GitHubRecord): string[] {
             if (!positiveInteger(issue.number)) errors.push('Nested issue number must be a positive integer.');
             if (!issue.title) errors.push('Nested issue title is required.');
             if (!issue.state) errors.push('Nested issue state is required.');
-            if (!isGitHubUrl(issue.url, 4)) errors.push('Nested issue URL must be a GitHub issue or pull-request URL.');
+            if (!isGitHubUrl(issue.url, 4) || !issue.url || !record.fullName
+                || ![ '/' + record.fullName.toLowerCase() + '/issues/' + issue.number, '/' + record.fullName.toLowerCase() + '/pull/' + issue.number ].includes(new URL(issue.url).pathname.toLowerCase())) errors.push('Nested issue URL must match this repository and issue number.');
             if (!nonNegativeOrNull(issue.commentsCount)) errors.push('Nested issue commentsCount is invalid.');
         }
     } else {
-        if (!record.login || !/^[a-z\d](?:[a-z\d-]{0,38})$/i.test(record.login)) errors.push('login is invalid.');
-        if (!isGitHubUrl(record.url, 1)) errors.push('url must be a GitHub profile URL.');
-        if (!isTimestampOrNull(record.createdAt) || record.createdAt === null) errors.push('createdAt must be a valid timestamp.');
-        if (!isTimestampOrNull(record.updatedAt) || record.updatedAt === null) errors.push('updatedAt must be a valid timestamp.');
-        if (record.reposScrapedCount !== record.repos.length) errors.push('reposScrapedCount does not match repos.');
-        for (const field of ['followers', 'following', 'publicRepos', 'publicGists'] as const) {
-            if (!nonNegativeOrNull(record[field])) errors.push(`${field} must be a non-negative number or null.`);
-        }
-        for (const repository of record.repos) {
-            if (!repository.fullName || !/^[^/\s]+\/[^/\s]+$/.test(repository.fullName)) errors.push('Nested repository fullName is invalid.');
-            if (!isGitHubUrl(repository.url, 2)) errors.push('Nested repository URL must be a GitHub repository URL.');
-            if (!nonNegativeOrNull(repository.stars) || !nonNegativeOrNull(repository.forks)) {
-                errors.push('Nested repository counts must be non-negative numbers or null.');
-            }
-        }
+        errors.push('User profile rows are disabled.');
     }
     return errors;
 }
@@ -212,7 +183,9 @@ function uniqueCleanStrings(value: unknown, maxItems: number, maxLength: number)
 
 function cleanText(value: unknown, maxLength: number): string | null {
     if (typeof value !== 'string') return null;
-    const text = value.replace(/\s+/g, ' ').trim();
+    const text = value.replace(/[\w.!#$%&'*+\/=?^_{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}/gi,'[redacted-email]')
+        .replace(/(?:gh[pousr]_[A-Za-z0-9]{15,}|github_pat_[A-Za-z0-9_]{15,}|apify_api_[A-Za-z0-9]{15,})/g,'[redacted-secret]')
+        .replace(/\s+/g, ' ').trim();
     return text ? text.slice(0, maxLength) : null;
 }
 
@@ -231,7 +204,8 @@ function safeHttpUrl(value: unknown, requiredHost?: string): string | null {
     if (!text) return null;
     try {
         const url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
-        if (!['http:', 'https:'].includes(url.protocol)) return null;
+        if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+        url.search = ''; url.hash = '';
         if (requiredHost && ![requiredHost, `www.${requiredHost}`].includes(url.hostname.toLowerCase())) return null;
         return url.toString();
     } catch {
@@ -243,25 +217,24 @@ function isGitHubUrl(value: string | null, expectedSegments: number): boolean {
     if (!value) return false;
     try {
         const url = new URL(value);
-        return ['github.com', 'www.github.com'].includes(url.hostname.toLowerCase())
+        return url.protocol === 'https:' && !url.username && !url.password && !url.port && !url.search && !url.hash
+            && ['github.com', 'www.github.com'].includes(url.hostname.toLowerCase())
             && url.pathname.split('/').filter(Boolean).length === expectedSegments;
     } catch {
         return false;
     }
 }
 
-function isGitHubReleaseUrl(value: string | null): boolean {
-    if (!value) return false;
+function isGitHubReleaseUrl(value:string|null, fullName:string|null, tag:string|null):boolean {
+    if (!value || !fullName || !tag) return false;
     try {
-        const url = new URL(value);
-        const parts = url.pathname.split('/').filter(Boolean);
-        return ['github.com', 'www.github.com'].includes(url.hostname.toLowerCase())
-            && parts.length >= 5
-            && parts[2] === 'releases'
-            && parts[3] === 'tag';
-    } catch {
-        return false;
-    }
+        const u=new URL(value);
+        const parts=u.pathname.split('/').filter(Boolean);
+        if(u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash||!['github.com','www.github.com'].includes(u.hostname.toLowerCase()))return false;
+        return parts.length>=5&&parts[2]==='releases'&&parts[3]==='tag'
+            && decodeURIComponent(parts.slice(0,2).join('/')).toLowerCase()===fullName.toLowerCase()
+            && decodeURIComponent(parts.slice(4).join('/'))===tag;
+    } catch {return false;}
 }
 
 function positiveInteger(value: number | null): boolean {

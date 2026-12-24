@@ -1,6 +1,6 @@
 {
   "title": "GitHub Repository Monitor - Releases, Issues & Repos",
-  "description": "Monitor public GitHub repositories through the official API with release, issue, push, and popularity-change signals. Also collect user and organization profiles.",
+  "description": "Monitor public GitHub repositories through the documented public REST API. Unauthenticated direct repository-only access; no private repositories or profile collection.",
   "type": "object",
   "schemaVersion": 1,
   "additionalProperties": false,
@@ -10,8 +10,12 @@
       "description": "Repositories as \"owner/repo\" (e.g. \"openai/openai-node\") or full GitHub URLs.",
       "type": "array",
       "editor": "stringList",
-      "prefill": ["openai/openai-node"],
-      "default": ["openai/openai-node"],
+      "prefill": [
+        "openai/openai-node"
+      ],
+      "default": [
+        "openai/openai-node"
+      ],
       "maxItems": 1000,
       "items": {
         "type": "string",
@@ -20,8 +24,8 @@
       }
     },
     "users": {
-      "title": "Users / Organizations",
-      "description": "GitHub usernames or organization names (e.g. \"torvalds\").",
+      "title": "Legacy users field (leave empty)",
+      "description": "Legacy compatibility field, keep empty. User/profile collection is disabled.",
       "type": "array",
       "editor": "stringList",
       "default": [],
@@ -95,15 +99,15 @@
       "maximum": 50
     },
     "includeUserRepos": {
-      "title": "Include User Repositories",
-      "description": "If enabled, a user's repositories are nested in each user record.",
+      "title": "Legacy user repositories (keep off)",
+      "description": "Legacy field, keep false. User repositories are not collected through profile endpoints.",
       "type": "boolean",
       "editor": "checkbox",
       "default": false
     },
     "maxReposPerUser": {
-      "title": "Max Repos Per User",
-      "description": "Maximum repositories to list per user.",
+      "title": "Legacy user-repository limit (unused)",
+      "description": "Legacy compatibility value, unused.",
       "type": "integer",
       "editor": "number",
       "default": 20,
@@ -120,18 +124,20 @@
       "maximum": 1000
     },
     "githubToken": {
-      "title": "GitHub Token (optional)",
-      "description": "A GitHub personal access token raises the rate limit from 60/hour to 5000/hour. Create one at github.com/settings/tokens (no scopes needed for public data).",
+      "title": "Legacy token field (leave empty)",
+      "description": "Legacy field, keep empty. Public-only revision does not accept credentials.",
       "type": "string",
       "editor": "textfield",
       "isSecret": true
     },
     "proxyConfiguration": {
-      "title": "Proxy Configuration",
-      "description": "Proxy settings. Keep disabled for normal API runs; a GitHub token is the preferred way to raise rate limits.",
+      "title": "Connection (keep direct)",
+      "description": "Direct access only. Keep Apify Proxy disabled and proxy groups/URLs empty.",
       "type": "object",
       "editor": "proxy",
-      "default": { "useApifyProxy": false }
+      "default": {
+        "useApifyProxy": false
+      }
     }
   }
 }

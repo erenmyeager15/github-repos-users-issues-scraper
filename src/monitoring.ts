@@ -21,16 +21,28 @@ export function applyRepositoryMonitoring(
     historyLimit: number,
 ): MonitoringResult {
     const current = observationFrom(record);
-    const previous = validPrevious(previousState, record.fullName)?.history.at(-1) ?? null;
+    const history = validPrevious(previousState, record.fullName)?.history ?? [];
+    const previous = history.at(-1) ?? null;
     const partial = isPartial(record, previous);
     const changedFields: string[] = [];
     const changeSignals: string[] = [];
     const starDelta = delta(current.stars, previous?.stars ?? null);
     const forkDelta = delta(current.forks, previous?.forks ?? null);
     const openIssuesDelta = delta(current.openIssues, previous?.openIssues ?? null);
-    const previousIssueNumbers = new Set(previous?.issueNumbers ?? []);
-    const newIssues = previous
-        ? record.issues.filter((issue) => issue.number !== null && !previousIssueNumbers.has(issue.number))
+    const previousIssueNumbers = new Set(history.flatMap(item => item.issueNumbers));
+    const previousIssuesKnown = Boolean(previous?.issuesKnown && previous.issuesObservedAt && Number.isFinite(Date.parse(previous.issuesObservedAt)));
+    const previousReleaseKnown = Boolean(previous && (previous.releaseKnown ?? previous.latestReleaseTag !== null));
+    const currentIssuesKnown = Boolean(current.issuesKnown && current.issuesObservedAt);
+    const currentReleaseKnown = record.latestReleaseStatus === 'found' || record.latestReleaseStatus === 'none';
+    // GitHub issue timestamps have second precision. Use the actual fetch
+    // start boundary inclusive at that second, with stable issue-number
+    // deduplication across retained observations. Unknown legacy watermark
+    // cannot support a new-issue claim; initialize it on the next real lookup.
+    const boundary = previous?.issuesObservedAt ? Math.floor(Date.parse(previous.issuesObservedAt)/1000)*1000 : Infinity;
+    const newIssues = previousIssuesKnown && currentIssuesKnown
+        ? record.issues.filter((issue,index,all) => issue.number !== null && !previousIssueNumbers.has(issue.number)
+            && issue.createdAt !== null && Date.parse(issue.createdAt) >= boundary
+            && all.findIndex(item=>item.number===issue.number)===index)
         : [];
 
     if (previous) {
@@ -38,10 +50,12 @@ export function applyRepositoryMonitoring(
         addNumberChange('forks', 'forks_changed', forkDelta, changedFields, changeSignals);
         addNumberChange('openIssues', 'open_issues_changed', openIssuesDelta, changedFields, changeSignals);
         addFieldChange('pushedAt', 'repository_pushed', previous.pushedAt, current.pushedAt, changedFields, changeSignals);
-        addFieldChange('license', 'license_changed', previous.license, current.license, changedFields, changeSignals);
+        if (current.licenseKnown && (previous.licenseKnown ?? previous.license !== null) && previous.license !== current.license) {
+            changedFields.push('license'); changeSignals.push('license_changed');
+        }
         addFieldChange('defaultBranch', 'default_branch_changed', previous.defaultBranch, current.defaultBranch, changedFields, changeSignals);
         addFieldChange('isArchived', 'archive_status_changed', previous.isArchived, current.isArchived, changedFields, changeSignals);
-        if (record.latestReleaseStatus !== 'unavailable' && previous.latestReleaseTag !== current.latestReleaseTag) {
+        if (currentReleaseKnown && previousReleaseKnown && previous.latestReleaseTag !== current.latestReleaseTag) {
             changedFields.push('latestRelease.tagName');
             changeSignals.push('latest_release_changed');
         }
@@ -51,21 +65,21 @@ export function applyRepositoryMonitoring(
         }
     }
 
-    const isNewRelease = Boolean(previous
+    const isNewRelease = Boolean(previous && previousReleaseKnown && currentReleaseKnown
         && current.latestReleaseTag
         && current.latestReleaseTag !== previous.latestReleaseTag);
-    const monitoringStatus = !previous
-        ? 'baseline'
-        : partial
-            ? 'partial'
+    const monitoringStatus = partial
+        ? 'partial'
+        : !previous
+            ? 'baseline'
             : changeSignals.length > 0
                 ? 'updated'
                 : 'unchanged';
-    const retained = mergePartialObservation(current, previous, record);
+    const retained = mergePartialObservation(current, previous);
     const nextState: RepoHistoryState = {
         schemaVersion: 1,
         fullName: record.fullName ?? '',
-        history: [...(validPrevious(previousState, record.fullName)?.history ?? []), retained].slice(-historyLimit),
+        history: [...history, retained].slice(-historyLimit),
     };
 
     return {
@@ -95,10 +109,14 @@ function observationFrom(record: RepoRecord): RepoObservation {
         openIssues: record.openIssues,
         pushedAt: record.pushedAt,
         license: record.license,
+        licenseKnown: record.licenseKnown ?? record.license !== null,
         defaultBranch: record.defaultBranch,
         isArchived: record.isArchived,
         latestReleaseTag: record.latestRelease?.tagName ?? null,
         latestReleasePublishedAt: record.latestRelease?.publishedAt ?? null,
+        issuesKnown: record.issuesLookupStatus === 'found' && !!record.issuesObservedAt && Number.isFinite(Date.parse(record.issuesObservedAt)),
+        releaseKnown: record.latestReleaseStatus === 'found' || record.latestReleaseStatus === 'none',
+        issuesObservedAt: record.issuesLookupStatus === 'found' ? record.issuesObservedAt : undefined,
         issueNumbers: record.issues
             .map((issue) => issue.number)
             .filter((value): value is number => value !== null),
@@ -106,15 +124,17 @@ function observationFrom(record: RepoRecord): RepoObservation {
 }
 
 function isPartial(record: RepoRecord, previous: RepoObservation | null): boolean {
-    if (record.latestReleaseStatus === 'unavailable') return true;
+    if (record.latestReleaseStatus === 'unavailable' || record.issuesLookupStatus === 'unavailable') return true;
     if (!previous) return false;
     return (previous.stars !== null && record.stars === null)
         || (previous.forks !== null && record.forks === null)
         || (previous.openIssues !== null && record.openIssues === null)
-        || (previous.pushedAt !== null && record.pushedAt === null);
+        || (previous.pushedAt !== null && record.pushedAt === null)
+        || (previous.isArchived !== null && record.isArchived === null)
+        || ((previous.licenseKnown ?? previous.license !== null) && record.licenseKnown === false);
 }
 
-function mergePartialObservation(current: RepoObservation, previous: RepoObservation | null, record: RepoRecord): RepoObservation {
+function mergePartialObservation(current: RepoObservation, previous: RepoObservation | null): RepoObservation {
     if (!previous) return current;
     return {
         ...current,
@@ -122,21 +142,29 @@ function mergePartialObservation(current: RepoObservation, previous: RepoObserva
         forks: current.forks ?? previous.forks,
         openIssues: current.openIssues ?? previous.openIssues,
         pushedAt: current.pushedAt ?? previous.pushedAt,
-        license: current.license ?? previous.license,
+        license: current.licenseKnown ? current.license : previous.license,
+        licenseKnown: current.licenseKnown || (previous.licenseKnown ?? previous.license !== null),
+        isArchived: current.isArchived ?? previous.isArchived,
         defaultBranch: current.defaultBranch ?? previous.defaultBranch,
-        latestReleaseTag: record.latestReleaseStatus === 'unavailable' ? previous.latestReleaseTag : current.latestReleaseTag,
-        latestReleasePublishedAt: record.latestReleaseStatus === 'unavailable'
+        latestReleaseTag: !current.releaseKnown ? previous.latestReleaseTag : current.latestReleaseTag,
+        latestReleasePublishedAt: !current.releaseKnown
             ? previous.latestReleasePublishedAt
             : current.latestReleasePublishedAt,
-        issueNumbers: record.issuesScrapedCount === 0 && previous.issueNumbers.length > 0
-            ? previous.issueNumbers
-            : current.issueNumbers,
+        releaseKnown: current.releaseKnown || (previous.releaseKnown ?? previous.latestReleaseTag !== null),
+        issuesKnown: current.issuesKnown || Boolean(previous.issuesKnown && previous.issuesObservedAt),
+        issuesObservedAt: current.issuesKnown ? current.issuesObservedAt : previous.issuesObservedAt,
+        issueNumbers: current.issuesKnown ? current.issueNumbers : previous.issueNumbers,
     };
 }
 
 function validPrevious(state: RepoHistoryState | null, fullName: string | null): RepoHistoryState | null {
-    if (!state || state.schemaVersion !== 1 || !fullName || state.fullName.toLowerCase() !== fullName.toLowerCase()) return null;
-    if (!Array.isArray(state.history)) return null;
+    if (!state) return null;
+    if (state.schemaVersion!==1 || !fullName || typeof state.fullName!=='string'
+        || state.fullName.toLowerCase()!==fullName.toLowerCase() || !Array.isArray(state.history)
+        || state.history.some(item=>!item || typeof item.observedAt!=='string' || !Number.isFinite(Date.parse(item.observedAt))
+            || !Array.isArray(item.issueNumbers) || !item.issueNumbers.every(n=>Number.isSafeInteger(n)&&n>0))) {
+        throw new Error('Invalid saved watchlist state; no replacement or billing attempted.');
+    }
     return state;
 }
 
@@ -171,7 +199,7 @@ function addFieldChange(
 
 function monitoringNote(status: RepoRecord['monitoringStatus'], changes: number): string {
     if (status === 'baseline') return 'First successful observation saved for this watchlist.';
-    if (status === 'partial') return 'An optional or previously available field was unavailable; prior private history was preserved.';
+    if (status === 'partial') return 'An optional or previously available field was unavailable; known prior fields were preserved where available.';
     if (status === 'updated') return `${changes} change signal(s) detected since the previous successful observation.`;
     if (status === 'unchanged') return 'No tracked repository changes detected since the previous successful observation.';
     return 'Change tracking was disabled for this run.';

@@ -32,19 +32,23 @@ export function normalizeInput(input: ActorInput): NormalizedActorInput {
     const rawQueries = stringArray(input.searchQueries, 'searchQueries', MAX_SEARCH_QUERIES);
 
     const repos = uniqueNormalized(rawRepos, parseRepositoryIdentifier, 'repository');
-    const users = uniqueNormalized(rawUsers, parseUserIdentifier, 'user or organization');
+    if (rawUsers.length || input.includeUserRepos === true) throw new Error('User profile and user-repository collection is disabled. Supply public repository identifiers instead.');
+    const users: string[] = [];
     const searchQueries = uniqueSearchQueries(rawQueries);
 
     if (repos.length === 0 && users.length === 0 && searchQueries.length === 0) {
-        throw new Error('Provide at least one repository, user/organization, or repository search query.');
+        throw new Error('Provide at least one repository or repository search query.');
     }
 
-    const githubToken = input.githubToken ?? '';
-    if (typeof githubToken !== 'string') throw new Error('githubToken must be a string.');
-    if (githubToken.trim().length > 512) throw new Error('githubToken is unexpectedly long.');
-
+    if (input.githubToken !== undefined && input.githubToken !== '') throw new Error('Public-only repository monitoring does not accept GitHub tokens.');
     const proxyConfiguration = input.proxyConfiguration ?? { useApifyProxy: false };
-    if (!isObject(proxyConfiguration)) throw new Error('proxyConfiguration must be an object.');
+    if (!isObject(proxyConfiguration) || (input.proxyConfiguration === null)
+        || Object.keys(proxyConfiguration).some(key => !['useApifyProxy','apifyProxyGroups','proxyUrls'].includes(key))
+        || (proxyConfiguration.useApifyProxy !== undefined && proxyConfiguration.useApifyProxy !== false)
+        || (proxyConfiguration.apifyProxyGroups !== undefined && (!Array.isArray(proxyConfiguration.apifyProxyGroups)||proxyConfiguration.apifyProxyGroups.length))
+        || (proxyConfiguration.proxyUrls !== undefined && (!Array.isArray(proxyConfiguration.proxyUrls)||proxyConfiguration.proxyUrls.length))) {
+        throw new Error('Public API monitoring accepts direct access only; proxy settings must be disabled.');
+    }
 
     return {
         repos,
@@ -59,7 +63,7 @@ export function normalizeInput(input: ActorInput): NormalizedActorInput {
         includeUserRepos: booleanValue(input.includeUserRepos, false, 'includeUserRepos'),
         maxReposPerUser: integerValue(input.maxReposPerUser, 20, 0, 100, 'maxReposPerUser'),
         maxResults: integerValue(input.maxResults, 1, 1, 1_000, 'maxResults'),
-        githubToken: githubToken.trim(),
+        githubToken: '',
         proxyConfiguration,
     };
 }
@@ -82,7 +86,7 @@ export function parseRepositoryIdentifier(raw: string): string | null {
     if (/^https?:\/\//i.test(value)) {
         try {
             const url = new URL(value);
-            if (!['github.com', 'www.github.com'].includes(url.hostname.toLowerCase())) return null;
+            if (!['github.com', 'www.github.com'].includes(url.hostname.toLowerCase()) || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash || (url.search && url.search !== '?tab=readme')) return null;
             parts = url.pathname.split('/').filter(Boolean);
         } catch {
             return null;
@@ -107,7 +111,7 @@ export function parseUserIdentifier(raw: string): string | null {
     if (/^https?:\/\//i.test(value)) {
         try {
             const url = new URL(value);
-            if (!['github.com', 'www.github.com'].includes(url.hostname.toLowerCase())) return null;
+            if (!['github.com', 'www.github.com'].includes(url.hostname.toLowerCase()) || url.protocol !== 'https:' || url.username || url.password || url.port || url.hash || (url.search && url.search !== '?tab=readme')) return null;
             const parts = url.pathname.split('/').filter(Boolean);
             if (parts.length !== 1) return null;
             username = decodeComponent(parts[0]);
@@ -143,8 +147,7 @@ function uniqueNormalized(
         result.push(normalized);
     }
     if (invalid.length > 0) {
-        const examples = invalid.slice(0, 3).map((value) => JSON.stringify(value)).join(', ');
-        throw new Error(`Invalid ${label} input${invalid.length === 1 ? '' : 's'}: ${examples}.`);
+        throw new Error(`Invalid ${label} input; check the identifier format.`);
     }
     return result;
 }

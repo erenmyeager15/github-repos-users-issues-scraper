@@ -5,11 +5,10 @@ import { normalizeInput, parseRepositoryIdentifier, parseUserIdentifier } from '
 test('normalizes GitHub URLs, strips .git, and deduplicates case-insensitively', () => {
     const input = normalizeInput({
         repos: ['https://github.com/OpenAI/openai-node.git?tab=readme', 'openai/OPENAI-node'],
-        users: ['@Torvalds', 'https://github.com/torvalds/'],
         searchQueries: [' topic:typescript  stars:>100 ', 'TOPIC:TYPESCRIPT STARS:>100'],
     });
     assert.deepEqual(input.repos, ['OpenAI/openai-node']);
-    assert.deepEqual(input.users, ['Torvalds']);
+    assert.deepEqual(input.users, []);
     assert.deepEqual(input.searchQueries, ['topic:typescript stars:>100']);
     assert.equal(input.maxResults, 1);
     assert.equal(input.includeLatestRelease, true);
@@ -51,4 +50,17 @@ test('rejects empty work and unsafe limits', () => {
         () => normalizeInput({ repos: ['openai/openai-node'], searchQueries: Array.from({ length: 21 }, (_, i) => `q${i}`) }),
         /at most 20/,
     );
+});
+
+
+test('rejects profile collection, optional tokens and all proxy configurations before a request',()=>{
+ const base={repos:['openai/openai-node']};
+ assert.throws(()=>normalizeInput({...base,users:['fixture-user']}),/profile/);
+ assert.throws(()=>normalizeInput({...base,includeUserRepos:true}),/profile/);
+ assert.throws(()=>normalizeInput({...base,githubToken:'fixture'}),/tokens/);
+ assert.throws(()=>normalizeInput({...base,proxyConfiguration:{useApifyProxy:true}}),/direct access/);
+ assert.throws(()=>normalizeInput({...base,proxyConfiguration:{proxyUrls:['https://fixture.invalid']}}),/direct access/);
+ assert.equal(parseRepositoryIdentifier('https://u:p@github.com/openai/openai-node'),null);
+ assert.equal(parseRepositoryIdentifier('https://github.com/openai/openai-node?access_token=fixture'),null);
+ assert.equal(parseRepositoryIdentifier('https://github.com/openai/openai-node#secret'),null);
 });

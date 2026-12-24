@@ -62,14 +62,17 @@ export interface RepoRecord {
     watchers: number | null;
     openIssues: number | null;
     license: string | null;
+    licenseKnown?: boolean;
     topics: string[];
     isFork: boolean;
-    isArchived: boolean;
+    isArchived: boolean | null;
     defaultBranch: string | null;
     createdAt: string | null;
     updatedAt: string | null;
     pushedAt: string | null;
     issuesScrapedCount: number;
+    issuesLookupStatus?: 'found'|'not_requested'|'unavailable';
+    issuesObservedAt?: string;
     issues: IssueRecord[];
     latestReleaseStatus: ReleaseLookupStatus;
     latestRelease: LatestReleaseRecord | null;
@@ -129,7 +132,7 @@ export interface ChargeResult {
 }
 
 export interface GitHubRunStatus {
-    status: 'running' | 'succeeded' | 'empty' | 'stopped_spending_limit' | 'stopped_runtime_limit' | 'failed';
+    status: 'running' | 'succeeded' | 'partial' | 'empty' | 'stopped_spending_limit' | 'stopped_runtime_limit' | 'failed';
     source: 'github_rest_api';
     recordsSaved: number;
     repositoriesSaved: number;
@@ -162,11 +165,15 @@ export interface RepoObservation {
     openIssues: number | null;
     pushedAt: string | null;
     license: string | null;
+    licenseKnown?: boolean;
     defaultBranch: string | null;
-    isArchived: boolean;
+    isArchived: boolean | null;
     latestReleaseTag: string | null;
     latestReleasePublishedAt: string | null;
     issueNumbers: number[];
+    issuesKnown?: boolean;
+    releaseKnown?: boolean;
+    issuesObservedAt?: string;
 }
 
 export interface RepoHistoryState {

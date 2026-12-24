@@ -25,3 +25,8 @@ test('builds readable markdown and spreadsheet-safe CSV', () => {
     assert.match(csv, /repository,status,signals/);
     assert.match(csv, /owner\/repo,baseline/);
 });
+
+test('CSV formula-like string values are neutralized',()=>{
+ const record=mapRepo({full_name:'owner/repo'},[]);record.latestRelease={releaseId:1,tagName:'=fixture',name:null,author:null,isPrerelease:false,publishedAt:null,url:null};
+ assert.match(buildChangeCsv([record]), /'=fixture/);
+});

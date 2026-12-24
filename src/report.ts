@@ -18,9 +18,9 @@ export function buildChangeReport(records: RepoRecord[], monitorName: string): s
         lines.push(`- Stars: ${value(record.stars)}${deltaText(record.starDelta)}`);
         lines.push(`- Forks: ${value(record.forks)}${deltaText(record.forkDelta)}`);
         lines.push(`- Open issues: ${value(record.openIssues)}${deltaText(record.openIssuesDelta)}`);
-        lines.push(`- Latest release: ${record.latestRelease?.tagName ?? 'none observed'}`);
+        lines.push(`- Latest release: ${markdownText(record.latestRelease?.tagName ?? 'none observed')}`);
         if (record.changeSignals.length > 0) lines.push(`- Signals: ${record.changeSignals.join(', ')}`);
-        for (const issue of record.newIssues) lines.push(`- New ${issueLabel(issue)}`);
+        for (const issue of record.newIssues) lines.push(`- New ${markdownText(issueLabel(issue))}`);
         lines.push('');
     }
     return `${lines.join('\n')}\n`;
@@ -54,7 +54,8 @@ export function buildChangeCsv(records: RepoRecord[]): string {
 
 function csv(value: unknown): string {
     if (value === null || value === undefined) return '';
-    const text = String(value);
+    const raw = String(value);
+    const text = typeof value === 'string' && /^\s*[=+\-@]/.test(raw) ? String.fromCharCode(39) + raw : raw;
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
@@ -65,4 +66,9 @@ function value(input: number | null): string {
 function deltaText(input: number | null): string {
     if (input === null) return '';
     return ` (${input >= 0 ? '+' : ''}${input})`;
+}
+
+function markdownText(value: string): string {
+    return value.replace(/[&<>]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[char] ?? char))
+      .replace(/[\[\]\(\)*_]/g, char => String.fromCharCode(92) + char);
 }

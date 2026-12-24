@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapLatestRelease, mapRepo, mapIssue, mapUser, mapUserRepo, validateGitHubRecord } from './routes.js';
+import { mapLatestRelease, mapRepo, mapIssue, mapUser, validateGitHubRecord } from './routes.js';
 
 test('mapRepo maps core fields and prefers subscribers_count for watchers', () => {
     const r = mapRepo({
@@ -47,7 +47,7 @@ test('mapIssue detects pull requests and normalizes mixed labels', () => {
         labels: ['bug', { name: 'p1' }, {}],
     });
     assert.equal(i.isPullRequest, true);
-    assert.equal(i.author, 'alice');
+    assert.equal(i.author, null);
     assert.deepEqual(i.labels, ['bug', 'p1']);
 });
 
@@ -80,32 +80,28 @@ test('maps and validates latest public release metadata', () => {
     assert.deepEqual(validateGitHubRecord(record), []);
 });
 
-test('mapUser sets entityType and counts nested repos', () => {
-    const u = mapUser(
-        {
-            id: 1,
-            login: 'torvalds',
-            followers: 200000,
-            public_repos: 10,
-            html_url: 'https://github.com/torvalds',
-            created_at: '2008-01-01T00:00:00Z',
-            updated_at: '2026-01-01T00:00:00Z',
-        },
-        [mapUserRepo({
-            full_name: 'torvalds/linux',
-            html_url: 'https://github.com/torvalds/linux',
-            stargazers_count: 170000,
-        })],
-    );
-    assert.equal(u.entityType, 'user');
-    assert.equal(u.login, 'torvalds');
-    assert.equal(u.reposScrapedCount, 1);
-    assert.equal(u.repos[0].fullName, 'torvalds/linux');
-    assert.equal(u.updatedAt, '2026-01-01T00:00:00.000Z');
-    assert.deepEqual(validateGitHubRecord(u), []);
+test('profile mappers reject user personal data rather than exporting it',()=>{
+ assert.throws(()=>mapUser({login:'fixture',email:'fixture@example.invalid'},[]),/disabled/);
+});
+test('issue and release authors are omitted; arbitrary email removed from project text',()=>{
+ const issue=mapIssue({title:'Contact fixture@example.invalid',user:{login:'fixture'}});
+ const release=mapLatestRelease({name:'fixture@example.invalid',author:{login:'fixture'}});
+ assert.equal(issue.author,null);assert.equal(release.author,null);
+ assert.doesNotMatch(issue.title??'',/fixture@example/);
+ assert.doesNotMatch(release.name??'',/fixture@example/);
 });
 
 test('record validation rejects incomplete top-level records before billing', () => {
     const record = mapRepo({ id: 1, full_name: 'owner/repo', name: 'repo', owner: { login: 'owner' } }, []);
     assert.match(validateGitHubRecord(record).join(' '), /repository URL/);
+});
+
+
+test('release URL must match exact public repository and decoded tag',()=>{
+ const raw={id:1,full_name:'openai/openai-node',name:'openai-node',owner:{login:'openai'},html_url:'https://github.com/openai/openai-node',created_at:'2021-01-01T00:00:00Z',updated_at:'2026-10-01T00:00:00Z'};
+ const make=(url:string)=>mapRepo(raw,[],'2026-10-10T00:00:00Z',mapLatestRelease({id:2,tag_name:'v1/alpha',published_at:'2026-10-01T00:00:00Z',html_url:url}),'found');
+ assert.deepEqual(validateGitHubRecord(make('https://github.com/openai/openai-node/releases/tag/v1%2Falpha')),[]);
+ for(const bad of ['https://github.com/other/repo/releases/tag/v1%2Falpha','https://github.com/openai/openai-node/releases/tag/v2','https://github.com/openai/openai-node/releases/tag/v1','https://user:p@github.com/openai/openai-node/releases/tag/v1%2Falpha']) {
+   assert.match(validateGitHubRecord(make(bad)).join(' '),/repository and release tag/);
+ }
 });
